@@ -2,15 +2,19 @@
 
 * Exact duplicates: identical SHA-256 of file bytes.
 * Near duplicates: 64-bit perceptual hash (pHash) within a Hamming-distance threshold.
+* Geometric check: ORB matches + RANSAC homography inliers, an independent test that a
+  pHash pair shows the same scene (used to choose ``split.phash_hamming_threshold``).
 * Adjacency profile: how similar images with nearby filename indices are compared with
   random pairs. This is the evidence used to choose ``split.sequence_block_size``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
 from typing import Any
 
+import cv2
 import imagehash
 import numpy as np
 import pandas as pd
@@ -149,3 +153,90 @@ def suggest_block_size(profile: pd.DataFrame, tolerance: float = 0.9) -> dict[st
         hit = lagged[lagged["p10"] >= target]
         out[str(subset)] = int(hit["lag"].iloc[0]) if not hit.empty else None
     return out
+
+
+def _load_gray(path: Path, max_side: int) -> NDArray[np.uint8]:
+    """Grayscale image downscaled so its longer side is at most ``max_side`` pixels."""
+    image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if image is None:
+        raise ValueError(f"cannot read image: {path}")
+    scale = max_side / max(image.shape[:2])
+    if scale < 1:
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return np.asarray(image, dtype=np.uint8)
+
+
+def geometric_inliers(
+    path_a: Path,
+    path_b: Path,
+    *,
+    max_side: int = 640,
+    n_features: int = 1500,
+    ratio: float = 0.75,
+    ransac_reproj_px: float = 5.0,
+) -> int:
+    """Number of RANSAC-homography inliers among ratio-test ORB matches between two images.
+
+    A geometric check that two images show the same scene from a similar viewpoint. It is
+    independent of the pHash, which only compares low-frequency layout. Images of
+    different places sharing a generic road layout produce few geometrically consistent
+    matches. Returns 0 when fewer than 4 matches survive the ratio test.
+    """
+    orb = cv2.ORB.create(nfeatures=n_features)
+    kp_a, des_a = orb.detectAndCompute(_load_gray(path_a, max_side), None)
+    kp_b, des_b = orb.detectAndCompute(_load_gray(path_b, max_side), None)
+    if des_a is None or des_b is None or len(kp_a) < 4 or len(kp_b) < 4:
+        return 0
+    matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
+    good = [
+        pair[0]
+        for pair in matcher.knnMatch(des_a, des_b, k=2)
+        if len(pair) == 2 and pair[0].distance < ratio * pair[1].distance
+    ]
+    if len(good) < 4:
+        return 0
+    src = np.array([kp_a[m.queryIdx].pt for m in good], dtype=np.float32).reshape(-1, 1, 2)
+    dst = np.array([kp_b[m.trainIdx].pt for m in good], dtype=np.float32).reshape(-1, 1, 2)
+    _, mask = cv2.findHomography(src, dst, cv2.RANSAC, ransac_reproj_px)
+    return 0 if mask is None else int(mask.sum())
+
+
+def geometric_check(
+    pairs: pd.DataFrame,
+    path_of: Callable[[str], Path],
+    *,
+    per_distance: int = 200,
+    n_random: int = 300,
+    seed: int = 0,
+    image_ids: Sequence[str] | None = None,
+    progress: bool = False,
+) -> pd.DataFrame:
+    """Geometric verification of sampled near-duplicate pairs plus a random-pair baseline.
+
+    Samples up to ``per_distance`` pairs for each pHash distance in ``pairs`` (columns
+    ``image_a``, ``image_b``, ``distance``) and ``n_random`` random pairs drawn from
+    ``image_ids`` (labelled ``distance = -1``). Returns one row per pair with its inlier
+    count, for comparing each distance band against the random baseline.
+    """
+    rng = np.random.default_rng(seed)
+    jobs: list[tuple[int, str, str]] = []
+    for distance in sorted(int(d) for d in pairs["distance"].unique()):
+        group = pairs[pairs["distance"] == distance]
+        take = group.sample(n=min(per_distance, len(group)), random_state=seed)
+        for a, b in zip(take["image_a"], take["image_b"], strict=True):
+            jobs.append((distance, str(a), str(b)))
+    if image_ids is not None and len(image_ids) > 1:
+        ids = np.asarray(image_ids)
+        for _ in range(n_random):
+            a, b = rng.choice(ids, size=2, replace=False)
+            jobs.append((-1, str(a), str(b)))
+    rows = [
+        {
+            "distance": d,
+            "image_a": a,
+            "image_b": b,
+            "inliers": geometric_inliers(path_of(a), path_of(b)),
+        }
+        for d, a, b in tqdm(jobs, desc="geometric", disable=not progress)
+    ]
+    return pd.DataFrame(rows, columns=["distance", "image_a", "image_b", "inliers"])

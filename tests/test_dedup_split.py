@@ -9,6 +9,8 @@ import pytest
 from roadguard.data.dedup import (
     adjacency_profile,
     exact_duplicate_groups,
+    geometric_check,
+    geometric_inliers,
     near_duplicate_pairs,
     popcount64,
     suggest_block_size,
@@ -262,3 +264,55 @@ def test_split_summary_reports_achieved_and_target_fractions() -> None:
         assert total == (manifest["subset"] == subset).sum()
         assert row["target_val"] == 0.15
         assert abs(row["frac_val"] - 0.15) < 0.03
+
+
+def _scene(seed: int, size: int = 480) -> np.ndarray:
+    """Textured synthetic scene: random rectangles and lines give ORB stable corners."""
+    import cv2
+
+    rng = np.random.default_rng(seed)
+    img = np.full((size, size), 90, dtype=np.uint8)
+    for _ in range(120):
+        x, y = (int(v) for v in rng.integers(0, size - 20, 2))
+        w, h = (int(v) for v in rng.integers(6, 40, 2))
+        cv2.rectangle(img, (x, y), (x + w, y + h), int(rng.integers(0, 256)), -1)
+    for _ in range(40):
+        p0 = tuple(int(v) for v in rng.integers(0, size, 2))
+        p1 = tuple(int(v) for v in rng.integers(0, size, 2))
+        cv2.line(img, p0, p1, int(rng.integers(0, 256)), 2)
+    return img
+
+
+def test_geometric_inliers_separate_same_scene_from_different(tmp_path: Path) -> None:
+    import cv2
+
+    base = _scene(1)
+    shifted = np.roll(base, (12, -9), axis=(0, 1))
+    brighter = cv2.convertScaleAbs(shifted, alpha=1.1, beta=15)
+    paths = {}
+    for name, img in {"a": base, "b": brighter, "c": _scene(2)}.items():
+        paths[name] = tmp_path / f"{name}.jpg"
+        cv2.imwrite(str(paths[name]), img)
+    same = geometric_inliers(paths["a"], paths["b"])
+    different = geometric_inliers(paths["a"], paths["c"])
+    assert same >= 100
+    assert different < 25
+    assert same > 5 * max(different, 1)
+
+
+def test_geometric_check_samples_per_distance_and_random(tmp_path: Path) -> None:
+    import cv2
+
+    ids = [f"S_{i:06d}" for i in range(6)]
+    for i, image_id in enumerate(ids):
+        cv2.imwrite(str(tmp_path / f"{image_id}.jpg"), _scene(i, size=240))
+    pairs = pd.DataFrame({"image_a": ids[:3], "image_b": ids[3:], "distance": [2, 2, 4]})
+    out = geometric_check(
+        pairs, lambda i: tmp_path / f"{i}.jpg", per_distance=1, n_random=4, image_ids=ids
+    )
+    assert out["distance"].value_counts().to_dict() == {2: 1, 4: 1, -1: 4}
+    assert (out["inliers"] >= 0).all()
+    again = geometric_check(
+        pairs, lambda i: tmp_path / f"{i}.jpg", per_distance=1, n_random=4, image_ids=ids
+    )
+    pd.testing.assert_frame_equal(out, again)
