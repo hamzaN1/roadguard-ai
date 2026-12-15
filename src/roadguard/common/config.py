@@ -167,6 +167,21 @@ class VerificationConfig(_Strict):
     ransac_reproj_px: float = Field(default=5.0, gt=0.0)
 
 
+class EmbeddingConfig(_Strict):
+    """Extra near-duplicate candidates from a global image embedding.
+
+    ``knn``: each image's ``k`` most similar images (cosine similarity of an ImageNet CNN
+    embedding) within its subset become candidates alongside the pHash pairs. They catch the
+    same place under different framing or lighting, which pHash misses. Like pHash pairs,
+    they become grouping edges only after geometric verification.
+    """
+
+    method: Literal["none", "knn"] = "none"
+    model: Literal["resnet18", "resnet50"] = "resnet18"
+    image_size: int = Field(default=224, ge=32)
+    k: int = Field(default=10, ge=1)
+
+
 class SplitConfig(_Strict):
     seed: int
     ratios: dict[SplitName, float]
@@ -185,6 +200,7 @@ class SplitConfig(_Strict):
     # What to do with a group above max_group_fraction: fail the split, or put it in train
     # (a real same-scene cluster must not dominate val/test).
     oversize_group_policy: Literal["fail", "train"] = "fail"
+    embedding_candidates: EmbeddingConfig = EmbeddingConfig()
     # Per-subset pHash candidate threshold overriding phash_hamming_threshold (and raising the
     # inspection ceiling for that subset), for subsets whose same-scene pairs reach larger
     # distances. Requires near_duplicate_scope "subset".
@@ -213,6 +229,11 @@ class SplitConfig(_Strict):
             raise ValueError("phash_hamming_threshold must not exceed phash_inspection_ceiling")
         if self.phash_subset_thresholds and self.near_duplicate_scope != "subset":
             raise ValueError("phash_subset_thresholds requires near_duplicate_scope 'subset'")
+        if self.embedding_candidates.method != "none":
+            if self.near_duplicate_verification.method == "none":
+                raise ValueError("embedding_candidates requires near_duplicate_verification")
+            if self.near_duplicate_scope != "subset":
+                raise ValueError("embedding_candidates requires near_duplicate_scope 'subset'")
         if any(not 0 <= t <= 64 for t in self.phash_subset_thresholds.values()):
             raise ValueError("phash_subset_thresholds values must be within 0..64")
         return self

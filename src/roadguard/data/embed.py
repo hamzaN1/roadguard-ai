@@ -91,11 +91,12 @@ def knn_pairs(
 ) -> pd.DataFrame:
     """Each image's ``k`` most similar images (cosine) within its subset, as unordered pairs.
 
-    Pairs are returned once, with ``image_a < image_b``, keeping the cosine similarity.
+    Pairs are returned once, with ``image_a < image_b``, keeping the cosine similarity and
+    ``rank``: the better of the two neighbour ranks (1 = nearest neighbour).
     """
     ids = np.asarray(image_ids)
     subs = np.asarray(subsets)
-    found: dict[tuple[str, str], float] = {}
+    found: dict[tuple[str, str], tuple[float, int]] = {}
     for subset in sorted(set(subs.tolist())):
         idx = np.flatnonzero(subs == subset)
         if len(idx) < 2:
@@ -107,14 +108,17 @@ def knn_pairs(
             rows = np.arange(sims.shape[0])
             sims[rows, start + rows] = -np.inf  # exclude self
             top = np.argpartition(-sims, kk - 1, axis=1)[:, :kk]
+            top_sims = np.take_along_axis(sims, top, axis=1)
+            top = np.take_along_axis(top, np.argsort(-top_sims, axis=1, kind="stable"), axis=1)
             for r, cols in enumerate(top):
                 a = str(ids[idx[start + r]])
-                for c in cols:
+                for rank, c in enumerate(cols, start=1):
                     sim = float(sims[r, c])
                     if sim < min_cosine:
                         continue
                     b = str(ids[idx[c]])
                     key = (a, b) if a < b else (b, a)
-                    found[key] = max(found.get(key, -1.0), sim)
-    rows_out = [(a, b, round(s, 6)) for (a, b), s in sorted(found.items())]
-    return pd.DataFrame(rows_out, columns=["image_a", "image_b", "cosine"])
+                    old_sim, old_rank = found.get(key, (sim, rank))
+                    found[key] = (max(old_sim, sim), min(old_rank, rank))
+    rows_out = [(a, b, round(sim, 6), rank) for (a, b), (sim, rank) in sorted(found.items())]
+    return pd.DataFrame(rows_out, columns=["image_a", "image_b", "cosine", "rank"])

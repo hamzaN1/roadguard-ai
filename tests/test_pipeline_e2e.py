@@ -260,7 +260,8 @@ def test_verify_stage_feeds_only_verified_edges_to_split(
     pipeline.run_verify(ctx, hashes)
     assert calls == []
 
-    # Changed settings: the split refuses the old results; re-running verify redoes them.
+    # Changed cutoff: the split refuses the old results; re-running verify reuses the
+    # cached inlier counts (nothing is matched again).
     stricter = _ctx(
         DatasetConfig.model_validate(
             dataset_config_dict(
@@ -274,6 +275,20 @@ def test_verify_stage_feeds_only_verified_edges_to_split(
     with pytest.raises(pipeline.StaleArtifactError, match="settings changed"):
         run_split(stricter, hashes)
     assert pipeline.run_verify(stricter, hashes)["verified_pairs"] == 0
+    assert calls == []
+
+    # Changed matching settings: every pair is matched again.
+    resized = _ctx(
+        DatasetConfig.model_validate(
+            dataset_config_dict(
+                phash_hamming_threshold=12,
+                near_duplicate_verification={**verification, "max_side": 320},
+            )
+        ),
+        paths_cfg,
+        tmp_path,
+    )
+    pipeline.run_verify(resized, hashes)
     assert sum(calls) == len(candidates)
 
 
@@ -331,7 +346,7 @@ def test_subset_threshold_override(paths_cfg: PathsConfig, tmp_path: Path) -> No
     load_candidate_pairs(above, hashes)
 
 
-def test_verify_redoes_only_subsets_whose_threshold_changed(
+def test_verify_reuses_cached_inliers_when_threshold_changes(
     paths_cfg: PathsConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import roadguard.data.pipeline as pipeline
@@ -340,24 +355,90 @@ def test_verify_redoes_only_subsets_whose_threshold_changed(
     monkeypatch.setattr(pipeline, "verify_pairs", _fake_verifier(calls))
     verification = {"method": "orb_homography", "min_inliers": 15}
 
-    def ctx_for(**overrides: Any) -> Context:
+    def ctx_for(threshold: int, **overrides: Any) -> Context:
         cfg = dataset_config_dict(
-            phash_hamming_threshold=12, near_duplicate_verification=verification, **overrides
+            phash_hamming_threshold=threshold,
+            phash_inspection_ceiling=12,
+            near_duplicate_verification=verification,
+            **overrides,
         )
         return _ctx(DatasetConfig.model_validate(cfg), paths_cfg, tmp_path)
 
-    first = ctx_for()
-    hashes = run_hashing(first)
-    run_adjacency(first, hashes)
-    pipeline.run_verify(first, hashes)
-    out = first.out_dir / "hashes" / "verification"
-    japan_before = (out / "verified_pairs.Japan.csv").stat().st_mtime_ns
+    low = ctx_for(6)
+    hashes = run_hashing(low)
+    run_adjacency(low, hashes)
+    pipeline.run_verify(low, hashes)
+    first = sum(calls)
+    assert first == len(pipeline.load_candidate_pairs(low, hashes))
 
-    second = ctx_for(phash_subset_thresholds={"India": 10})
+    calls.clear()  # raising India's threshold matches only India's new pairs
+    india = ctx_for(6, phash_subset_thresholds={"India": 12})
+    pipeline.run_verify(india, hashes)
+    pool = pipeline.load_candidate_pairs(india, hashes)
+    assert sum(calls) == len(pool) - first
+    pipeline.load_split_pairs(india, hashes)  # settings match: no StaleArtifactError
+
+    calls.clear()  # lowering it again matches nothing
+    pipeline.run_verify(low, hashes)
+    assert calls == []
+
+
+def test_embedding_candidates_join_the_pool(
+    paths_cfg: PathsConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import numpy as np
+
+    import roadguard.data.pipeline as pipeline
+
+    calls: list[int] = []
+    monkeypatch.setattr(pipeline, "verify_pairs", _fake_verifier(calls))
+
+    def fake_embeddings(paths: list[Path], **kwargs: Any) -> Any:
+        calls.append(-len(paths))  # negative: embedding calls, not verification
+        vec = np.array([[1.0, float(int(p.stem.split("_")[-1]) % 3)] for p in paths])
+        return (vec / np.linalg.norm(vec, axis=1, keepdims=True)).astype(np.float32)
+
+    monkeypatch.setattr(pipeline, "compute_embeddings", fake_embeddings)
+    cfg = dataset_config_dict(
+        phash_hamming_threshold=2,
+        phash_inspection_ceiling=2,
+        near_duplicate_verification={"method": "orb_homography", "min_inliers": 15},
+        embedding_candidates={"method": "knn", "k": 2},
+    )
+    ctx = _ctx(DatasetConfig.model_validate(cfg), paths_cfg, tmp_path)
+    hashes = run_hashing(ctx)
+    run_adjacency(ctx, hashes)
+    with pytest.raises(pipeline.StaleArtifactError, match="run `embed` first"):
+        pipeline.run_verify(ctx, hashes)
+
+    summary = pipeline.run_embed(ctx, hashes)
+    assert summary["pairs"] > 0 and sorted(summary["pairs_per_subset"]) == ["India", "Japan"]
+    embed_calls = [c for c in calls if c < 0]
+    assert -sum(embed_calls) == len(hashes)
+
+    pool = pipeline.candidate_pool(ctx, hashes)
+    assert set(pool["source"]) <= {"phash", "embed", "both"} and "embed" in set(pool["source"])
+    assert (pool["image_a"].map(lambda i: i.split("_")[0]) == pool["subset"]).all()
+
     calls.clear()
-    pipeline.run_verify(second, hashes)
-    india = pipeline.load_candidate_pairs(second, hashes)
-    india = india[india["image_a"].str.startswith("India")]
-    assert sum(calls) == len(india)  # only India re-verified
-    assert (out / "verified_pairs.Japan.csv").stat().st_mtime_ns == japan_before
-    pipeline.load_split_pairs(second, hashes)  # settings match: no StaleArtifactError
+    pipeline.run_verify(ctx, hashes)
+    assert sum(calls) == len(pool)
+    manifest = run_split(ctx, hashes)
+    edges = pd.read_csv(ctx.out_dir / "splits" / "split_edges.csv")
+    assert check_isolation(manifest, edges) == []
+    meta = json.loads((ctx.out_dir / "splits" / "manifest_meta.json").read_text())
+    assert meta["embedding_candidates"]["k"] == 2 and meta["embedding_pairs_sha256"]
+
+    # Changing k reuses the embeddings but needs `embed` again before verify or split.
+    k3 = _ctx(
+        DatasetConfig.model_validate(
+            {**cfg, "split": {**cfg["split"], "embedding_candidates": {"method": "knn", "k": 3}}}
+        ),
+        paths_cfg,
+        tmp_path,
+    )
+    with pytest.raises(pipeline.StaleArtifactError, match="Embedding settings changed"):
+        run_split(k3, hashes)
+    calls.clear()
+    pipeline.run_embed(k3, hashes)
+    assert calls == []

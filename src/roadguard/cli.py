@@ -120,6 +120,15 @@ def cmd_hash(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_embed(args: argparse.Namespace) -> int:
+    from roadguard.data.pipeline import load_hashes, run_embed
+
+    ctx = _context(args)
+    summary = run_embed(ctx, load_hashes(ctx), workers=args.workers, batch_size=args.batch_size)
+    print(json.dumps(summary, indent=2, default=str))
+    return 0
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     from roadguard.data.pipeline import load_hashes, run_verify
 
@@ -188,6 +197,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("hash", help="Hash images; duplicate and adjacency analysis")
     _add_common(p)
     p.set_defaults(func=cmd_hash)
+
+    p = sub.add_parser("embed", help="Embedding nearest neighbours as near-duplicate candidates")
+    _add_common(p)
+    p.add_argument("--workers", type=int, default=2, help="image decoding threads")
+    p.add_argument("--batch-size", type=int, default=32)
+    p.set_defaults(func=cmd_embed)
 
     p = sub.add_parser("verify", help="Geometrically verify near-duplicate candidate pairs")
     _add_common(p)
