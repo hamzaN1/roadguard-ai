@@ -72,7 +72,7 @@ def _torch_info() -> dict[str, Any]:
         "cuda_available": torch.cuda.is_available(),
         "cuda_version": torch.version.cuda,
         "cudnn_version": (
-            torch.backends.cudnn.version()  # type: ignore[no-untyped-call]
+            torch.backends.cudnn.version()  # type: ignore[no-untyped-call,unused-ignore]
             if torch.cuda.is_available()
             else None
         ),

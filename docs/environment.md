@@ -42,7 +42,8 @@ pytest -m "not slow"
   and commit both files together.
 * `requirements-colab.txt` constrains only the packages Colab does not preinstall. Colab's own torch/CUDA
   build is recorded per run rather than pinned.
-* CI installs `-e ".[dev]"` on Linux for Python 3.10 and 3.12. Training extras are not needed for the unit
+* CI installs `-e ".[dev]" -c requirements-lock.txt` on Linux for Python 3.10 and 3.12, so it uses the
+  same pinned versions as local development. Training extras (torch, Ultralytics, MLflow) are not needed for the unit
   tests.
 
 ## Colab

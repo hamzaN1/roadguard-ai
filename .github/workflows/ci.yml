@@ -23,10 +23,10 @@ jobs:
           cache: pip
       - name: System libraries for OpenCV
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
-      - name: Install (core + dev; training extras are not needed for unit tests)
+      - name: Install (core + dev, constrained to the pinned lock; no training extras)
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -e ".[dev]" -c requirements-lock.txt
       - name: Lint
         run: |
           ruff check src tests
