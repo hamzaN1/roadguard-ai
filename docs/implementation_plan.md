@@ -114,8 +114,8 @@ All dataset sizes, counts and metrics below are **targets or to-be-measured valu
 | Audit report from real data | Passed: full decode of all 38,385 images (`audit.md`) |
 | Explicit, consistent class mapping | Passed: 4 classes kept, 8 labels dropped and counted (`conversion_stats.json`) |
 | Converted labels pass validation | Passed: 35,984 files, 0 issues (`validation.json`) |
-| Reproducible split manifests | Passed: re-run in Colab gave a byte-identical manifest (SHA-256 `53df7d8d…`) |
-| No unexplained leakage | Passed with documented residual risk: 0 violations; near-misses and ceiling limits quantified (`cross_split_candidates.csv`, data dictionary) |
+| Reproducible split manifests | Passed, narrowly: the split is deterministic given the recorded edges (a re-run gave a byte-identical manifest, SHA-256 `53df7d8d…`). Its inputs, `hashes.csv` (SHA-256 `4564572…`) and `verified_pairs.csv` (`e27e5fb2…`), are on Drive, not in Git. Hashing and ORB matching from scratch were not re-run and may vary with the OpenCV/libjpeg build |
+| No unexplained leakage | **Open.** 0 violations among verified pairs, but random-pair tests show same-scene pairs that pHash never proposes (pHash distance 16–44) crossing splits: 3 of 1,000 random China_MotorBike pairs and 1 of 1,000 India pairs (`random_baseline_summary.csv`). Decision pending |
 | Tests pass | Passed: 107 tests, ruff and mypy strict clean, CI green |
 
 Not yet verified: a fresh Colab session running notebooks 01 and 02 top to bottom. The audit was run

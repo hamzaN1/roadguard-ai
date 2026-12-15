@@ -1,3 +1,7 @@
-subset,pairs,median,p99,max,ge_10,ge_12,ge_15
-Czech,1000,4.0,6.0,11,1,0,0
-Norway,1000,4.0,10.0,18,12,6,1
+subset,pairs,median,p99,max,ge_10,ge_12,ge_15,matched_ge_15,already_grouped,cross_split
+China_MotorBike,1000,0.0,14.0,263,16,15,10,10,5,3
+Czech,1000,4.0,6.0,11,1,0,0,0,0,0
+India,1000,4.0,8.0,19,3,2,2,2,0,1
+Japan,1000,4.0,7.0,108,6,4,3,3,0,0
+Norway,1000,4.0,10.0,18,12,6,1,1,0,0
+United_States,1000,4.0,7.0,10,1,0,0,0,0,0

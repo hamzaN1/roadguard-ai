@@ -423,6 +423,7 @@ def run_split(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
             "sequence_block_size": split_cfg.sequence_block_size,
             "sequence_embargo": split_cfg.sequence_embargo,
             "phash_hamming_threshold": split_cfg.phash_hamming_threshold,
+            "phash_subset_thresholds": dict(split_cfg.phash_subset_thresholds),
             "near_duplicate_verification": dict(
                 split_cfg.near_duplicate_verification.model_dump(mode="json")
             ),

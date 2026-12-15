@@ -132,6 +132,14 @@ All tables are in `reports/dataset_audit/`.
   notebook rather than repository code). It is superseded by the geometric check, because thumbnail
   correlation also measures low-frequency layout.
 
+* **Same place, different appearance.** 1,000 random within-subset pairs per subset
+  (`random_baseline_summary.csv`) found 16 geometric matches (≥ 15 inliers, with moving, non-static
+  inliers): China_MotorBike 10, Japan 3, India 2, Norway 1. Only 5 were already grouped; the others have
+  pHash distances of 16–44, so pHash never proposes them as candidates. 4 of them cross splits
+  (China_MotorBike 3, India 1). This is the same place photographed with different framing or lighting
+  (possibly repeated surveys), which content-based grouping with pHash candidates cannot fully catch. The
+  rates rest on few events and have wide uncertainty.
+
 ### Committed split (`data_splits/rdd2022/`)
 
 Produced in Colab at commit `2d23218` (clean checkout, `reports/dataset_audit/env_info_02_prepare.json`),
