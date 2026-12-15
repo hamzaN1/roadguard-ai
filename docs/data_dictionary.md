@@ -31,7 +31,21 @@ listing, not the extracted archive. The archive audit (notebook 01) is authorita
 * Every other label found by the audit is listed in `classes.drop_labels` and its instances are counted
   in `conversion_stats.json`. An unlisted label stops conversion (`unknown_label_policy: error`).
 * Label matching is exact. Spelling or case variants must be added explicitly after inspection.
-* **Pending audit:** the observed label set and the final `drop_labels` list.
+* **Dropped labels** (decision 2026-12-15, from `reports/dataset_audit/label_set.csv`):
+
+  | Label | Instances | Subsets | Meaning (source) |
+  |---|---|---|---|
+  | D44 | 5,057 | India, Japan | White-line or crosswalk blur; D43/D44 are swapped between sources |
+  | D50 | 3,581 | India, Japan | Unconfirmed ("manhole cover" in unofficial mirrors only) |
+  | Repair | 1,046 | China | Repaired patch |
+  | D43 | 793 | India, Japan | Crosswalk or white-line blur (see D44) |
+  | D01 | 179 | India | Longitudinal crack, construction joint (RDD2018 taxonomy) |
+  | D11 | 45 | India | Transverse crack, construction joint (RDD2018 taxonomy) |
+  | Block crack | 3 | China_Drone | Block crack (excluded subset) |
+  | D0w0 | 1 | India | Probably a D00 typo; dropped rather than guessed |
+
+  Meanings follow the RDD2022 paper (Arya et al., arXiv:2209.08538) and its RDD2018 class table where
+  available. They are documented for context only; the four kept classes do not depend on them.
 
 ### Annotation transformations
 

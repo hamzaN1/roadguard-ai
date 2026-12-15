@@ -203,9 +203,7 @@ def run_adjacency(ctx: Context, hashes: pd.DataFrame) -> dict[str, Any]:
     out = ctx.out_dir / "hashes"
     profile = adjacency_profile(hashes, seed=split_cfg.seed)
     write_csv(out / "adjacency_profile.csv", profile)
-    pairs = near_duplicate_pairs(
-        hashes, split_cfg.phash_inspection_ceiling, split_cfg.near_duplicate_scope
-    )
+    pairs = _pairs_up_to(ctx, hashes, ceiling=True)
     write_csv(out / "near_duplicate_pairs.csv", pairs)
     thresholds = {*range(0, split_cfg.phash_inspection_ceiling + 1, 2)}
     thresholds |= {split_cfg.phash_hamming_threshold, split_cfg.phash_inspection_ceiling}
@@ -214,6 +212,9 @@ def run_adjacency(ctx: Context, hashes: pd.DataFrame) -> dict[str, Any]:
     at_threshold = diagnostics[diagnostics["phash_threshold"] == split_cfg.phash_hamming_threshold]
     summary = {
         "phash_inspection_ceiling": split_cfg.phash_inspection_ceiling,
+        "subset_ceilings": {
+            str(s): split_cfg.ceiling_for(str(s)) for s in sorted(hashes["subset"].unique())
+        },
         "near_duplicate_scope": split_cfg.near_duplicate_scope,
         "configured_phash_threshold": split_cfg.phash_hamming_threshold,
         "configured_block_size": split_cfg.sequence_block_size,
@@ -231,6 +232,22 @@ def run_adjacency(ctx: Context, hashes: pd.DataFrame) -> dict[str, Any]:
     return summary
 
 
+def _pairs_up_to(ctx: Context, hashes: pd.DataFrame, *, ceiling: bool) -> pd.DataFrame:
+    """pHash pairs up to each subset's ceiling (``ceiling=True``) or threshold."""
+    split_cfg = ctx.cfg.split
+    if split_cfg.near_duplicate_scope == "global":
+        limit = split_cfg.phash_inspection_ceiling if ceiling else split_cfg.phash_hamming_threshold
+        return near_duplicate_pairs(hashes, limit, "global")
+    frames = []
+    for subset, group in hashes.groupby("subset"):
+        limit = (
+            split_cfg.ceiling_for(str(subset)) if ceiling else split_cfg.threshold_for(str(subset))
+        )
+        frames.append(near_duplicate_pairs(group, limit, "subset"))
+    columns = ["image_a", "image_b", "distance"]
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=columns)
+
+
 def load_candidate_pairs(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
     """pHash near-duplicate pairs within the *current* threshold.
 
@@ -242,32 +259,49 @@ def load_candidate_pairs(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
     out = ctx.out_dir / "hashes"
     pairs_path, summary_path = out / "near_duplicate_pairs.csv", out / "dedup_summary.json"
     if not pairs_path.is_file():
-        return near_duplicate_pairs(
-            hashes, split_cfg.phash_hamming_threshold, split_cfg.near_duplicate_scope
-        )
+        return _pairs_up_to(ctx, hashes, ceiling=False)
     if not summary_path.is_file():
         raise StaleArtifactError(f"{pairs_path} exists without {summary_path}; re-run `hash`.")
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     ceiling = int(summary.get("phash_inspection_ceiling", -1))
-    if split_cfg.phash_hamming_threshold > ceiling:
-        raise StaleArtifactError(
-            f"phash_hamming_threshold={split_cfg.phash_hamming_threshold} exceeds the ceiling "
-            f"({ceiling}) used when pairs were computed; re-run `hash` with a higher "
-            "phash_inspection_ceiling."
-        )
+    recorded = {str(k): int(v) for k, v in summary.get("subset_ceilings", {}).items()}
+    for subset in sorted(hashes["subset"].unique()):
+        wanted, had = split_cfg.threshold_for(str(subset)), recorded.get(str(subset), ceiling)
+        if wanted > had:
+            raise StaleArtifactError(
+                f"pHash threshold {wanted} for {subset} exceeds the ceiling ({had}) used when "
+                "pairs were computed; re-run `hash` with a higher phash_inspection_ceiling."
+            )
     if summary.get("near_duplicate_scope") != split_cfg.near_duplicate_scope:
         raise StaleArtifactError("near_duplicate_scope changed since `hash`; re-run `hash`.")
     pairs = pd.read_csv(pairs_path)
-    return pairs[pairs["distance"] <= split_cfg.phash_hamming_threshold].reset_index(drop=True)
+    subset_of = dict(zip(hashes["image_id"], hashes["subset"], strict=True))
+    limits = pairs["image_a"].map(lambda i: split_cfg.threshold_for(str(subset_of.get(i, ""))))
+    return pairs[pairs["distance"] <= limits].reset_index(drop=True)
 
 
 def _verification_settings(ctx: Context) -> dict[str, Any]:
     split_cfg = ctx.cfg.split
     return {
         **split_cfg.near_duplicate_verification.model_dump(mode="json"),
-        "phash_hamming_threshold": split_cfg.phash_hamming_threshold,
         "near_duplicate_scope": split_cfg.near_duplicate_scope,
+        "subset_thresholds": {
+            s: split_cfg.threshold_for(s) for s in sorted(ctx.cfg.subsets.include)
+        },
     }
+
+
+def _stale_verification_parts(old: dict[str, Any], new: dict[str, Any]) -> set[str] | None:
+    """Subsets whose verified pairs must be redone (``None`` = all of them)."""
+    threshold_keys = {"subset_thresholds", "phash_hamming_threshold"}
+    if {k: v for k, v in old.items() if k not in threshold_keys} != {
+        k: v for k, v in new.items() if k not in threshold_keys
+    }:
+        return None
+    old_thresholds = old.get("subset_thresholds") or dict.fromkeys(
+        new["subset_thresholds"], old.get("phash_hamming_threshold")
+    )
+    return {s for s, t in new["subset_thresholds"].items() if old_thresholds.get(s) != t}
 
 
 def run_verify(ctx: Context, hashes: pd.DataFrame, *, workers: int = 1) -> dict[str, Any]:
@@ -282,9 +316,14 @@ def run_verify(ctx: Context, hashes: pd.DataFrame, *, workers: int = 1) -> dict[
     out = ctx.out_dir / "hashes" / "verification"
     meta_path = out / "verification_meta.json"
     settings = _verification_settings(ctx)
-    if meta_path.is_file() and json.loads(meta_path.read_text(encoding="utf-8")) != settings:
-        for stale in out.glob("verified_pairs*.csv"):
-            stale.unlink()
+    if meta_path.is_file():
+        stale = _stale_verification_parts(
+            json.loads(meta_path.read_text(encoding="utf-8")), settings
+        )
+        for part in out.glob("verified_pairs*.csv"):
+            subset = part.name.removeprefix("verified_pairs.").removesuffix(".csv")
+            if stale is None or subset in stale or part.name == "verified_pairs.csv":
+                part.unlink()
     write_json(meta_path, settings)
 
     candidates = load_candidate_pairs(ctx, hashes)
@@ -315,7 +354,7 @@ def run_verify(ctx: Context, hashes: pd.DataFrame, *, workers: int = 1) -> dict[
     write_csv(out / "verified_pairs.csv", verified)
 
     edges = verified[verified["verified"].astype(bool)]
-    threshold = ctx.cfg.split.phash_hamming_threshold
+    threshold = max(settings["subset_thresholds"].values(), default=0)
     diagnostics = grouping_diagnostics(
         hashes, edges, ctx.cfg.split.sequence_block_size, [threshold]
     )

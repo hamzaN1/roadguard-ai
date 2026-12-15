@@ -285,3 +285,79 @@ def test_verify_requires_method(
     ctx = _ctx(dataset_cfg, paths_cfg, tmp_path)
     with pytest.raises(ValueError, match="nothing to verify"):
         run_verify(ctx, run_hashing(ctx))
+
+
+def test_subset_threshold_override(paths_cfg: PathsConfig, tmp_path: Path) -> None:
+    from roadguard.data.pipeline import StaleArtifactError, load_candidate_pairs
+
+    base = _ctx(
+        DatasetConfig.model_validate(dataset_config_dict(phash_hamming_threshold=6)),
+        paths_cfg,
+        tmp_path,
+    )
+    hashes = run_hashing(base)
+    run_adjacency(base, hashes)
+    pairs_path = base.out_dir / "hashes" / "near_duplicate_pairs.csv"
+    fake = pd.DataFrame(
+        {
+            "image_a": ["Japan_000001", "India_000001"],
+            "image_b": ["Japan_000010", "India_000010"],
+            "distance": [10, 10],
+        }
+    )
+    pd.concat([pd.read_csv(pairs_path), fake]).to_csv(pairs_path, index=False)
+
+    india_10 = _ctx(
+        DatasetConfig.model_validate(
+            dataset_config_dict(phash_hamming_threshold=6, phash_subset_thresholds={"India": 10})
+        ),
+        paths_cfg,
+        tmp_path,
+    )
+    used = load_candidate_pairs(india_10, hashes)
+    assert ((used["image_a"] == "India_000001") & (used["image_b"] == "India_000010")).any()
+    assert not (used["image_b"] == "Japan_000010").any()  # Japan keeps threshold 6
+
+    above = _ctx(
+        DatasetConfig.model_validate(dataset_config_dict(phash_subset_thresholds={"India": 16})),
+        paths_cfg,
+        tmp_path,
+    )
+    with pytest.raises(StaleArtifactError, match="India exceeds the ceiling"):
+        load_candidate_pairs(above, hashes)
+    run_adjacency(above, hashes)  # recomputes India up to 16
+    summary = json.loads((above.out_dir / "hashes" / "dedup_summary.json").read_text())
+    assert summary["subset_ceilings"] == {"India": 16, "Japan": 12}
+    load_candidate_pairs(above, hashes)
+
+
+def test_verify_redoes_only_subsets_whose_threshold_changed(
+    paths_cfg: PathsConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import roadguard.data.pipeline as pipeline
+
+    calls: list[int] = []
+    monkeypatch.setattr(pipeline, "verify_pairs", _fake_verifier(calls))
+    verification = {"method": "orb_homography", "min_inliers": 15}
+
+    def ctx_for(**overrides: Any) -> Context:
+        cfg = dataset_config_dict(
+            phash_hamming_threshold=12, near_duplicate_verification=verification, **overrides
+        )
+        return _ctx(DatasetConfig.model_validate(cfg), paths_cfg, tmp_path)
+
+    first = ctx_for()
+    hashes = run_hashing(first)
+    run_adjacency(first, hashes)
+    pipeline.run_verify(first, hashes)
+    out = first.out_dir / "hashes" / "verification"
+    japan_before = (out / "verified_pairs.Japan.csv").stat().st_mtime_ns
+
+    second = ctx_for(phash_subset_thresholds={"India": 10})
+    calls.clear()
+    pipeline.run_verify(second, hashes)
+    india = pipeline.load_candidate_pairs(second, hashes)
+    india = india[india["image_a"].str.startswith("India")]
+    assert sum(calls) == len(india)  # only India re-verified
+    assert (out / "verified_pairs.Japan.csv").stat().st_mtime_ns == japan_before
+    pipeline.load_split_pairs(second, hashes)  # settings match: no StaleArtifactError

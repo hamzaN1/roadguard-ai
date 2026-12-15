@@ -185,6 +185,16 @@ class SplitConfig(_Strict):
     # What to do with a group above max_group_fraction: fail the split, or put it in train
     # (a real same-scene cluster must not dominate val/test).
     oversize_group_policy: Literal["fail", "train"] = "fail"
+    # Per-subset pHash candidate threshold overriding phash_hamming_threshold (and raising the
+    # inspection ceiling for that subset), for subsets whose same-scene pairs reach larger
+    # distances. Requires near_duplicate_scope "subset".
+    phash_subset_thresholds: dict[str, int] = Field(default_factory=dict)
+
+    def threshold_for(self, subset: str) -> int:
+        return self.phash_subset_thresholds.get(subset, self.phash_hamming_threshold)
+
+    def ceiling_for(self, subset: str) -> int:
+        return max(self.phash_inspection_ceiling, self.threshold_for(subset))
 
     @field_validator("ratios")
     @classmethod
@@ -201,6 +211,10 @@ class SplitConfig(_Strict):
     def _threshold_within_ceiling(self) -> SplitConfig:
         if self.phash_hamming_threshold > self.phash_inspection_ceiling:
             raise ValueError("phash_hamming_threshold must not exceed phash_inspection_ceiling")
+        if self.phash_subset_thresholds and self.near_duplicate_scope != "subset":
+            raise ValueError("phash_subset_thresholds requires near_duplicate_scope 'subset'")
+        if any(not 0 <= t <= 64 for t in self.phash_subset_thresholds.values()):
+            raise ValueError("phash_subset_thresholds values must be within 0..64")
         return self
 
 

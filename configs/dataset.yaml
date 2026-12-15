@@ -39,9 +39,10 @@ classes:
     D10: transverse crack
     D20: alligator crack
     D40: pothole
-  # PROVISIONAL: populated from the audited label set. Any label not kept and not listed
-  # here causes conversion to fail (unknown_label_policy: error).
-  drop_labels: []
+  # Every other label in the full-dataset audit (reports/dataset_audit/label_set.csv), dropped by
+  # decision on 2026-12-15. D0w0 (1 instance, India) is probably a D00 typo but is dropped,
+  # not guessed. Any label not kept and not listed here stops conversion.
+  drop_labels: [D44, D50, Repair, D43, D01, D11, Block crack, D0w0]
   unknown_label_policy: error
 
 background:
@@ -62,7 +63,12 @@ split:
   phash_hamming_threshold: 12
   phash_inspection_ceiling: 12   # pairs up to this distance are computed for inspection
   near_duplicate_scope: subset
-  max_group_fraction: 0.02       # split fails if a group exceeds this share of its subset
+  max_group_fraction: 0.02       # groups above this share of their subset are oversize
+  # Oversize groups are real same-scene clusters (Norway 1,050, Japan 348, China_MotorBike 3
+  # groups / 191 images); they go to train so no single cluster dominates val/test.
+  oversize_group_policy: train
+  # China_MotorBike same-scene pairs still verify beyond distance 12 (31 % at 14, 16 % at 16).
+  phash_subset_thresholds: {China_MotorBike: 16}
   near_duplicate_verification:
     method: orb_homography
     min_inliers: 15              # random within-subset pairs: max 9 inliers (n=360)

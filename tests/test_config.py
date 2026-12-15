@@ -113,3 +113,21 @@ def test_verification_config_defaults_and_validation() -> None:
         VerificationConfig(method="sift")  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
         VerificationConfig(min_inliers=2)
+
+
+def test_subset_thresholds_require_subset_scope() -> None:
+    from pydantic import ValidationError
+
+    from roadguard.common.config import DatasetConfig
+    from tests.conftest import dataset_config_dict
+
+    cfg = DatasetConfig.model_validate(dataset_config_dict(phash_subset_thresholds={"India": 16}))
+    assert cfg.split.threshold_for("India") == 16
+    assert cfg.split.ceiling_for("India") == 16
+    assert cfg.split.threshold_for("Japan") == cfg.split.phash_hamming_threshold
+    with pytest.raises(ValidationError, match="requires near_duplicate_scope"):
+        DatasetConfig.model_validate(
+            dataset_config_dict(
+                phash_subset_thresholds={"India": 16}, near_duplicate_scope="global"
+            )
+        )
