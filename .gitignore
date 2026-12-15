@@ -1,0 +1,63 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+
+# --- Secrets / local config ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Data (never commit datasets or raw images) ---
+data/
+datasets/
+*.zip
+*.tar
+*.tar.gz
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.tif
+*.tiff
+# Allow committed documentation figures only when explicitly placed here
+!docs/figures/**
+
+# --- Model weights and training outputs ---
+artifacts/
+runs/
+*.pt
+*.pth
+*.onnx
+*.engine
+*.torchscript
+*.safetensors
+
+# --- Experiment tracking ---
+mlruns/
+mlartifacts/
+mlflow.db
+*.db
+
+# --- Generated audit outputs that may contain imagery ---
+reports/**/samples/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
