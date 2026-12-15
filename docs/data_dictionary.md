@@ -109,7 +109,8 @@ All tables are in `reports/dataset_audit/`.
   subset): Czech never reached 15 inliers (max 11); Norway reached 15 once (0.1 %, max 18) and 10 in
   1.2 % of pairs. `min_inliers` is 15. Decoding at 1280 px instead of 640 px raised Norway match rates
   only modestly (62 → 70 % at distance 4) but produced more random-pair false matches, so 640 px is used.
-* **Verified grouping** (`verification/`): 15,074 of 155,160 candidate pairs are verified. Largest
+* **Verified grouping** (`verification/`): 15,074 of 155,160 candidate pairs are verified (16,804 of
+  163,337 after China_MotorBike was searched to distance 16, the settings used for the split). Largest
   group per subset: Czech 0.8 %, India 0.5 %, United States 0.15 %, but China_MotorBike 3.9 % (three
   groups above 2 %, 191 images), Japan 3.3 % (348 images) and Norway 12.9 % (1,050 images). These are
   geometric clusters whose links are not explained by static overlays: in sampled links, almost no
