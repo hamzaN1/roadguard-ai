@@ -27,7 +27,7 @@ All dataset sizes, counts and metrics below are **targets or to-be-measured valu
 
 ### P1.1 Repository structure and Git hygiene
 - **Files:** `.gitignore`, `.gitattributes`, `README.md`, `.env.example`, empty package skeleton `src/roadguard/{__init__,common,data,models,evaluation}/`, `reports/dataset_audit/.gitkeep`, `artifacts/` (ignored).
-- **Approach:** `git init` on branch `main`, then work on `phase-1/data-pipeline`. Ignore `data/`, `artifacts/`, `*.pt`, `*.onnx`, `mlruns/`, `mlflow.db`, `runs/`, `.venv/`, `.env`, `*.zip`, image extensions under data folders, and generated sample grids. Small, meaningful commits.
+- **Approach:** `git init` on branch `main`, integrate work on `dev` (the only other branch pushed to GitHub); feature branches stay local and merge into `dev`, and `dev` merges into `main` when a phase gate passes. Ignore `data/`, `artifacts/`, `*.pt`, `*.onnx`, `mlruns/`, `mlflow.db`, `runs/`, `.venv/`, `.env`, `*.zip`, image extensions under data folders, and generated sample grids. Small, meaningful commits.
 - **Dependencies:** Git (installed).
 - **Tests:** `git check-ignore` assertions for representative paths (script in `tests/test_gitignore.py`).
 - **Deliverables:** Initialised repo with skeleton; first commit.
