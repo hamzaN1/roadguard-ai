@@ -356,3 +356,28 @@ def test_reduced_decode_keeps_requested_size(tmp_path: Path) -> None:
     cv2.imwrite(str(path), np.tile(_scene(4, size=400), (2, 5)))  # 800 x 2000
     assert max(_load_gray(path, 640).shape) == 640
     assert max(_load_gray(path, 4000).shape) == 2000
+
+
+def test_cross_split_report_counts_bands() -> None:
+    from roadguard.data.split import cross_split_report
+
+    manifest = pd.DataFrame(
+        {
+            "image_id": ["A_1", "A_2", "A_3", "A_4", "B_1", "B_2"],
+            "subset": ["A", "A", "A", "A", "B", "B"],
+            "split": ["train", "val", "train", "excluded", "test", "train"],
+        }
+    )
+    candidates = pd.DataFrame(
+        {
+            "image_a": ["A_1", "A_1", "A_2", "B_1"],
+            "image_b": ["A_2", "A_3", "A_4", "B_2"],
+            "inliers": [12, 50, 3, 7],
+        }
+    )
+    report = cross_split_report(manifest, candidates).set_index("subset")
+    # A_1/A_2 crosses (12 inliers); A_1/A_3 same split; A_2/A_4 involves an excluded image.
+    assert report.loc["A", "cross_split_candidates"] == 1
+    assert report.loc["A", "inliers_10_14"] == 1
+    assert report.loc["B", "inliers_5_9"] == 1
+    assert report["inliers_15_plus"].sum() == 0

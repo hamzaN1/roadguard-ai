@@ -46,6 +46,7 @@ from roadguard.data.records import ImageRecord, discover_records, find_dataset_r
 from roadguard.data.split import (
     build_split_manifest,
     check_isolation,
+    cross_split_report,
     grouping_diagnostics,
     split_summary,
 )
@@ -390,6 +391,9 @@ def run_split(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
         },
     )
     write_csv(out / "split_summary.csv", split_summary(manifest, split_cfg.ratios))
+    if split_cfg.near_duplicate_verification.method != "none":
+        candidates = pd.read_csv(ctx.out_dir / "hashes" / "verification" / "verified_pairs.csv")
+        write_csv(out / "cross_split_candidates.csv", cross_split_report(manifest, candidates))
     return manifest
 
 

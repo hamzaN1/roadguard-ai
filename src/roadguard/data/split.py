@@ -248,6 +248,34 @@ def check_isolation(manifest: pd.DataFrame, near_pairs: pd.DataFrame | None = No
     return violations
 
 
+INLIER_BANDS = ((0, 4), (5, 9), (10, 14))
+
+
+def cross_split_report(manifest: pd.DataFrame, candidates: pd.DataFrame) -> pd.DataFrame:
+    """Residual-risk report: candidate pairs whose images ended up in different splits.
+
+    ``candidates`` holds every candidate pair with its ``inliers`` (verified or not). Rows
+    are counted per subset and inlier band. Verified pairs never cross splits
+    (``check_isolation`` enforces that), so the bands show how close the remaining
+    cross-split candidates came to being grouped.
+    """
+    active = manifest[manifest["split"].isin(SPLIT_NAMES)]
+    split_of = dict(zip(active["image_id"], active["split"], strict=True))
+    subset_of = dict(zip(active["image_id"], active["subset"], strict=True))
+    sa = candidates["image_a"].map(split_of)
+    sb = candidates["image_b"].map(split_of)
+    crossing = candidates[sa.notna() & sb.notna() & (sa != sb)]
+    rows = []
+    for subset in sorted(set(subset_of.values())):
+        in_subset = crossing[crossing["image_a"].map(subset_of) == subset]
+        row: dict[str, Any] = {"subset": subset, "cross_split_candidates": len(in_subset)}
+        for low, high in INLIER_BANDS:
+            row[f"inliers_{low}_{high}"] = int(in_subset["inliers"].between(low, high).sum())
+        row["inliers_15_plus"] = int((in_subset["inliers"] >= 15).sum())
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def split_summary(
     manifest: pd.DataFrame, ratios: Mapping[SplitName, float] | None = None
 ) -> pd.DataFrame:

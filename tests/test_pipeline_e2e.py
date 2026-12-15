@@ -251,6 +251,9 @@ def test_verify_stage_feeds_only_verified_edges_to_split(
     assert check_isolation(manifest, edges) == []
     meta = json.loads((ctx.out_dir / "splits" / "manifest_meta.json").read_text())
     assert meta["near_duplicate_verification"]["method"] == "orb_homography"
+    report = pd.read_csv(ctx.out_dir / "splits" / "cross_split_candidates.csv")
+    assert set(report["subset"]) == {"Japan", "India"}
+    assert report["inliers_15_plus"].sum() == 0  # verified pairs never cross splits
 
     # Resume: finished subsets are not verified again.
     calls.clear()
