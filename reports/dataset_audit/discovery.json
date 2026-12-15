@@ -1,0 +1,7 @@
+{
+  "dataset_root": "/content/data/RDD2022",
+  "decode_images": true,
+  "missing_subsets": [],
+  "orphan_xmls": [],
+  "records": 38385
+}

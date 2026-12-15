@@ -1,0 +1,26 @@
+{
+  "configured_block_size": 25,
+  "configured_phash_threshold": 6,
+  "exact_duplicate_groups": 1,
+  "largest_group_fraction_at_configured_settings": 1.0,
+  "near_duplicate_distance_histogram": {
+    "0": 60,
+    "10": 34941,
+    "12": 104363,
+    "2": 400,
+    "4": 1133,
+    "6": 3459,
+    "8": 10804
+  },
+  "near_duplicate_pairs_up_to_ceiling": 155160,
+  "near_duplicate_scope": "subset",
+  "phash_inspection_ceiling": 12,
+  "suggested_block_size_per_subset": {
+    "China_MotorBike": 1,
+    "Czech": 1,
+    "India": 1,
+    "Japan": 1,
+    "Norway": 1,
+    "United_States": 1
+  }
+}

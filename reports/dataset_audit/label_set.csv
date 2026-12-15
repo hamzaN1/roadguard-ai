@@ -1,0 +1,13 @@
+label,instances,images,subsets,kept
+D00,26016,13548,"China_Drone,China_MotorBike,Czech,India,Japan,Norway,United_States",True
+D10,11830,7709,"China_Drone,China_MotorBike,Czech,India,Japan,Norway,United_States",True
+D20,10617,8412,"China_Drone,China_MotorBike,Czech,India,Japan,Norway,United_States",True
+D40,6544,3674,"China_Drone,China_MotorBike,Czech,India,Japan,Norway,United_States",True
+D44,5057,4079,"India,Japan",False
+D50,3581,2638,"India,Japan",False
+Repair,1046,803,"China_Drone,China_MotorBike",False
+D43,793,753,"India,Japan",False
+D01,179,118,India,False
+D11,45,36,India,False
+Block crack,3,3,China_Drone,False
+D0w0,1,1,India,False
