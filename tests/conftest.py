@@ -115,6 +115,7 @@ def dataset_config_dict(**split_overrides: Any) -> dict[str, Any]:
             "max_group_fraction": 0.6,
             # Fixture images are too small for ORB; verification has its own tests.
             "near_duplicate_verification": {"method": "none"},
+            "embedding_candidates": {"method": "none"},
             **split_overrides,
         }
     )
