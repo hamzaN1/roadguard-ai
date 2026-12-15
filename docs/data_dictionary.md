@@ -54,28 +54,52 @@ The official test split is unlabelled, so **train/val/test (70/15/15 by image co
 subset) are all carved from the labelled `train/` folders.** Results are not comparable with CRDDC'2022
 leaderboard scores.
 
-There is no route or survey metadata, so groups are built from proxies. A group is never divided between
-splits:
+There is no route or survey metadata, so groups are built from image content. A group is never divided
+between splits:
 
-1. **Sequence block:** `floor(filename_index / sequence_block_size)` within a subset.
-2. **Exact duplicates:** identical SHA-256.
-3. **Near duplicates:** pHash Hamming distance ≤ `phash_hamming_threshold`.
+1. **Exact duplicates:** identical SHA-256.
+2. **Verified near duplicates:** pairs with pHash Hamming distance ≤ `phash_hamming_threshold` are
+   *candidates*. A candidate becomes a grouping edge only if it passes a geometric check: ORB features
+   (each image downscaled to ≤ `max_side` px), a Lowe ratio test, and at least `min_inliers` RANSAC
+   homography inliers (`split.near_duplicate_verification`).
+3. **Sequence block** `floor(filename_index / sequence_block_size)` and the **embargo** are supported, but
+   are disabled for RDD2022 (block size 1, embargo 0). See the evidence below.
 
 Groups are merged with union-find and assigned whole to a split with a seeded, deterministic procedure.
-An **embargo** then marks training images within `sequence_embargo` indices of any val/test image as
-`excluded`. This covers neighbouring frames that straddle a block boundary. Excluded images remain in the
-manifest with their reason.
 
-**Safeguards.** Near-duplicate pairs are computed once, up to `phash_inspection_ceiling`. The split
-uses only pairs within the current `phash_hamming_threshold` and refuses to run if the threshold exceeds
-the ceiling recorded at hash time. Because union-find is transitive, similar scenes can chain into huge
-groups, so `hashes/grouping_diagnostics.csv` reports the largest group per subset for each candidate
-threshold. The split fails if any group exceeds `max_group_fraction` of its subset. `split_summary.csv`
-reports achieved vs target fractions per subset.
+**Safeguards.** Candidate pairs are computed once, up to `phash_inspection_ceiling`. The split uses only
+pairs within the current threshold and refuses to run if the threshold exceeds the ceiling recorded at
+hash time. It also refuses verification results produced with different settings. Union-find is
+transitive, so similar scenes can chain into huge groups. `grouping_diagnostics_verified.csv` reports
+the largest group per subset, and the split fails if any group exceeds `max_group_fraction` of its
+subset. `split_summary.csv` reports achieved vs target fractions per subset.
 
-**Assumptions to verify in the audit (pending):** whether filename index order reflects capture order
-(adjacency profile), the block size, the pHash threshold, and the embargo width. Each decision and its
-evidence will be recorded here.
+### Evidence for the split settings (full dataset, Colab run of 2026-12-15)
+
+All tables are in `reports/dataset_audit/`.
+
+* **Filename order is not capture order.** In every subset, the pHash distance between images with
+  consecutive filename indices has the same distribution as random pairs (median 30 vs 30, p10 24 vs 24;
+  `adjacency_profile.csv`). Sequence blocks would only merge unrelated images, so the block size is 1
+  and there is no embargo.
+* **pHash alone is not a usable grouping rule.** The sampled check (`geometric_check.csv`, 40 pairs per
+  subset and distance plus 60 random within-subset pairs per subset) found:
+  * Real same-scene pairs persist to large distances: 72 % of China_MotorBike pairs and 30 % of
+    United_States pairs at distance 10 are geometric matches.
+  * At the same distances many pHash pairs are different places with a similar layout: only 25 % of
+    Czech and 38 % of Norway pairs at distance 6 match.
+  * Grouping on pHash alone therefore either leaks (threshold ≤ 4) or chains whole subsets into one group
+    (threshold ≥ 6 puts 10.5 % of Norway in one group; 12 puts 91 % of Czech in one).
+* **Verification threshold.** Random within-subset pairs never exceeded 9 inliers (n = 360), while
+  borderline pairs with 15–40 inliers were confirmed by eye to show the same scene (consecutive frames).
+  `min_inliers` is 15. Decoding at 1280 px instead of 640 px raised Norway match rates only modestly
+  (62 → 70 % at distance 4) but produced a 26-inlier random-pair false match, so 640 px is used.
+* **Known limit.** Candidates stop at distance 12, the inspection ceiling, so same-scene pairs with a
+  larger pHash distance are not grouped. The residual cross-split same-scene rate is measured after the
+  split and reported in `reports/dataset_audit/`.
+* `ncc_validation_summary.csv` is an exploratory first check (thumbnail correlation, written in the
+  notebook rather than repository code). It is superseded by the geometric check, because thumbnail
+  correlation also measures low-frequency layout.
 
 **Test-set rule:** once `data_splits/rdd2022/manifest.csv` is committed, the test split is frozen. It is
 not used for training, checkpoint selection, threshold tuning or any iterative decision.
