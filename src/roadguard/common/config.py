@@ -182,6 +182,9 @@ class SplitConfig(_Strict):
     # transitive near-duplicate chaining collapsing a subset into one group).
     max_group_fraction: float = Field(default=0.02, gt=0.0, le=1.0)
     near_duplicate_verification: VerificationConfig = VerificationConfig()
+    # What to do with a group above max_group_fraction: fail the split, or put it in train
+    # (a real same-scene cluster must not dominate val/test).
+    oversize_group_policy: Literal["fail", "train"] = "fail"
 
     @field_validator("ratios")
     @classmethod

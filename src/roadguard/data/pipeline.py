@@ -48,6 +48,7 @@ from roadguard.data.split import (
     check_isolation,
     cross_split_report,
     grouping_diagnostics,
+    oversize_groups,
     split_summary,
 )
 from roadguard.data.validate import validate_labels
@@ -365,6 +366,7 @@ def run_split(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
         embargo=split_cfg.sequence_embargo,
         near_pairs=pairs,
         max_group_fraction=split_cfg.max_group_fraction,
+        oversize_policy=split_cfg.oversize_group_policy,
     )
     violations = check_isolation(manifest, pairs)
     out = ctx.out_dir / "splits"
@@ -387,10 +389,14 @@ def run_split(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
             ),
             "near_duplicate_pairs_used": len(pairs),
             "max_group_fraction": split_cfg.max_group_fraction,
+            "oversize_group_policy": split_cfg.oversize_group_policy,
             "subsets": list(ctx.cfg.subsets.include),
         },
     )
     write_csv(out / "split_summary.csv", split_summary(manifest, split_cfg.ratios))
+    oversize = oversize_groups(manifest, split_cfg.max_group_fraction)
+    oversize["split"] = oversize["group_id"].map(manifest.groupby("group_id")["split"].first())
+    write_csv(out / "oversize_groups.csv", oversize)
     if split_cfg.near_duplicate_verification.method != "none":
         candidates = pd.read_csv(ctx.out_dir / "hashes" / "verification" / "verified_pairs.csv")
         write_csv(out / "cross_split_candidates.csv", cross_split_report(manifest, candidates))

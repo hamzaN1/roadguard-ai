@@ -381,3 +381,25 @@ def test_cross_split_report_counts_bands() -> None:
     assert report.loc["A", "inliers_10_14"] == 1
     assert report.loc["B", "inliers_5_9"] == 1
     assert report["inliers_15_plus"].sum() == 0
+
+
+def test_oversize_policy_train_forces_big_groups_into_train() -> None:
+    from roadguard.data.split import oversize_groups
+
+    hashes = _synthetic(200)
+    first = hashes[hashes["subset"] == hashes["subset"].iloc[0]]
+    big = first["image_id"].iloc[:20].tolist()  # 10 % of the subset
+    pairs = pd.DataFrame({"image_a": big[:-1], "image_b": big[1:], "distance": [2] * 19})
+    kwargs = {"ratios": RATIOS, "seed": 7, "block_size": 1, "embargo": 0, "near_pairs": pairs}
+    with pytest.raises(GroupSizeError):
+        build_split_manifest(hashes, max_group_fraction=0.05, **kwargs)
+    manifest = build_split_manifest(
+        hashes, max_group_fraction=0.05, oversize_policy="train", **kwargs
+    )
+    assert set(manifest.loc[manifest["image_id"].isin(big), "split"]) == {"train"}
+    assert len(oversize_groups(manifest, 0.05)) == 1
+    assert check_isolation(manifest, pairs) == []
+    fractions = manifest[manifest["subset"] == first["subset"].iloc[0]]["split"].value_counts(
+        normalize=True
+    )
+    assert abs(fractions["train"] - 0.70) < 0.05  # forced group counts towards train's target
