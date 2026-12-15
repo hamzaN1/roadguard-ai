@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -149,7 +150,11 @@ def test_split_uses_pairs_filtered_to_current_threshold(
 ) -> None:
     from roadguard.data.pipeline import StaleArtifactError, load_split_pairs
 
-    hashed = _ctx(DatasetConfig.model_validate(dataset_config_dict()), paths_cfg, tmp_path)
+    hashed = _ctx(
+        DatasetConfig.model_validate(dataset_config_dict(phash_hamming_threshold=6)),
+        paths_cfg,
+        tmp_path,
+    )
     hashes = run_hashing(hashed)
     run_adjacency(hashed, hashes)  # pairs computed up to the ceiling (12)
     pairs_path = hashed.out_dir / "hashes" / "near_duplicate_pairs.csv"
@@ -193,3 +198,87 @@ def test_hash_stage_writes_grouping_diagnostics(
     assert set(diag["subset"]) == {"Japan", "India"}
     assert summary["phash_inspection_ceiling"] == 12
     assert 0 < summary["largest_group_fraction_at_configured_settings"] <= 1
+
+
+def _fake_verifier(calls: list[int]) -> Any:
+    """Stand-in for verify_pairs: verifies a pair iff its pHash distance is <= 2."""
+
+    def fake(pairs: pd.DataFrame, path_of: Any, **kwargs: Any) -> pd.DataFrame:
+        calls.append(len(pairs))
+        for image_id in [*pairs["image_a"], *pairs["image_b"]]:
+            assert path_of(image_id).is_file()
+        out = pairs.reset_index(drop=True).copy()
+        out["inliers"] = (out["distance"] <= 2).astype(int) * 100
+        out["verified"] = out["inliers"] >= kwargs["min_inliers"]
+        return out
+
+    return fake
+
+
+def test_verify_stage_feeds_only_verified_edges_to_split(
+    paths_cfg: PathsConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import roadguard.data.pipeline as pipeline
+
+    calls: list[int] = []
+    monkeypatch.setattr(pipeline, "verify_pairs", _fake_verifier(calls))
+    verification = {"method": "orb_homography", "min_inliers": 15}
+    ctx = _ctx(
+        DatasetConfig.model_validate(
+            dataset_config_dict(
+                phash_hamming_threshold=12, near_duplicate_verification=verification
+            )
+        ),
+        paths_cfg,
+        tmp_path,
+    )
+    hashes = run_hashing(ctx)
+    run_adjacency(ctx, hashes)
+    with pytest.raises(pipeline.StaleArtifactError, match="run `verify` first"):
+        run_split(ctx, hashes)
+
+    summary = pipeline.run_verify(ctx, hashes)
+    candidates = pipeline.load_candidate_pairs(ctx, hashes)
+    assert summary["candidate_pairs"] == len(candidates) == sum(calls)
+    edges = pipeline.load_split_pairs(ctx, hashes)
+    assert len(edges) == summary["verified_pairs"] == int((candidates["distance"] <= 2).sum())
+    assert (edges["distance"] <= 2).all()
+    out = ctx.out_dir / "hashes" / "verification"
+    assert (out / "grouping_diagnostics_verified.csv").is_file()
+    assert (out / "verification_by_distance.csv").is_file()
+
+    manifest = run_split(ctx, hashes)
+    assert check_isolation(manifest, edges) == []
+    meta = json.loads((ctx.out_dir / "splits" / "manifest_meta.json").read_text())
+    assert meta["near_duplicate_verification"]["method"] == "orb_homography"
+
+    # Resume: finished subsets are not verified again.
+    calls.clear()
+    pipeline.run_verify(ctx, hashes)
+    assert calls == []
+
+    # Changed settings: the split refuses the old results; re-running verify redoes them.
+    stricter = _ctx(
+        DatasetConfig.model_validate(
+            dataset_config_dict(
+                phash_hamming_threshold=12,
+                near_duplicate_verification={**verification, "min_inliers": 200},
+            )
+        ),
+        paths_cfg,
+        tmp_path,
+    )
+    with pytest.raises(pipeline.StaleArtifactError, match="settings changed"):
+        run_split(stricter, hashes)
+    assert pipeline.run_verify(stricter, hashes)["verified_pairs"] == 0
+    assert sum(calls) == len(candidates)
+
+
+def test_verify_requires_method(
+    dataset_cfg: DatasetConfig, paths_cfg: PathsConfig, tmp_path: Path
+) -> None:
+    from roadguard.data.pipeline import run_verify
+
+    ctx = _ctx(dataset_cfg, paths_cfg, tmp_path)
+    with pytest.raises(ValueError, match="nothing to verify"):
+        run_verify(ctx, run_hashing(ctx))

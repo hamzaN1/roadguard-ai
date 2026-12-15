@@ -101,3 +101,15 @@ def test_no_hardcoded_user_paths_in_source() -> None:
             if marker in text:
                 offenders.append(f"{path}: {marker}")
     assert not offenders
+
+
+def test_verification_config_defaults_and_validation() -> None:
+    from pydantic import ValidationError
+
+    from roadguard.common.config import VerificationConfig
+
+    assert VerificationConfig().method == "none"
+    with pytest.raises(ValidationError):
+        VerificationConfig(method="sift")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        VerificationConfig(min_inliers=2)

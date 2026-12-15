@@ -316,3 +316,43 @@ def test_geometric_check_samples_per_distance_and_random(tmp_path: Path) -> None
         pairs, lambda i: tmp_path / f"{i}.jpg", per_distance=1, n_random=4, image_ids=ids
     )
     pd.testing.assert_frame_equal(out, again)
+
+
+def test_verify_pairs_marks_same_scene_and_is_thread_safe(tmp_path: Path) -> None:
+    import cv2
+
+    from roadguard.data.dedup import verify_pairs
+
+    images = {
+        "S_000000": _scene(1),
+        "S_000001": cv2.convertScaleAbs(np.roll(_scene(1), (8, 5), axis=(0, 1)), beta=10),
+        "S_000002": _scene(2),
+        "S_000003": _scene(3),
+    }
+    for image_id, img in images.items():
+        cv2.imwrite(str(tmp_path / f"{image_id}.jpg"), img)
+    pairs = pd.DataFrame(
+        {
+            "image_a": ["S_000000", "S_000000", "S_000002"],
+            "image_b": ["S_000001", "S_000002", "S_000003"],
+            "distance": [4, 10, 12],
+        }
+    )
+    one = verify_pairs(pairs, lambda i: tmp_path / f"{i}.jpg", min_inliers=15)
+    assert one["verified"].tolist() == [True, False, False]
+    assert list(one.columns) == ["image_a", "image_b", "distance", "inliers", "verified"]
+    two = verify_pairs(pairs, lambda i: tmp_path / f"{i}.jpg", min_inliers=15, workers=3)
+    pd.testing.assert_frame_equal(one, two)
+    empty = verify_pairs(pairs.iloc[:0], lambda i: tmp_path / f"{i}.jpg")
+    assert empty.empty and {"inliers", "verified"} <= set(empty.columns)
+
+
+def test_reduced_decode_keeps_requested_size(tmp_path: Path) -> None:
+    import cv2
+
+    from roadguard.data.dedup import _load_gray
+
+    path = tmp_path / "wide.jpg"
+    cv2.imwrite(str(path), np.tile(_scene(4, size=400), (2, 5)))  # 800 x 2000
+    assert max(_load_gray(path, 640).shape) == 640
+    assert max(_load_gray(path, 4000).shape) == 2000

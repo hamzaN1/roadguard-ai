@@ -4,6 +4,7 @@ Output layout under ``<out_dir>`` (default ``<artifact_root>/datasets/<name>``):
 
     audit/      images.csv boxes.csv issues.csv + summary CSVs + audit.md (+ samples/, ignored)
     hashes/     hashes.csv near_duplicate_pairs.csv adjacency_profile.csv
+                verification/ (verified_pairs.csv + diagnostics, when enabled)
     splits/     manifest.csv manifest_meta.json split_summary.csv leakage.json
     yolo/       train.txt val.txt test.txt data.yaml conversion_stats.json validation.json
 
@@ -38,6 +39,7 @@ from roadguard.data.dedup import (
     exact_duplicate_groups,
     near_duplicate_pairs,
     suggest_block_size,
+    verify_pairs,
 )
 from roadguard.data.manifest import load_manifest, write_manifest
 from roadguard.data.records import ImageRecord, discover_records, find_dataset_root
@@ -227,8 +229,8 @@ def run_adjacency(ctx: Context, hashes: pd.DataFrame) -> dict[str, Any]:
     return summary
 
 
-def load_split_pairs(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
-    """Near-duplicate pairs for the split, filtered to the *current* threshold.
+def load_candidate_pairs(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
+    """pHash near-duplicate pairs within the *current* threshold.
 
     Pairs saved by the hash stage are reused only if they were computed up to a ceiling
     at least as large as the current threshold (and with the same scope); otherwise this
@@ -255,6 +257,99 @@ def load_split_pairs(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
         raise StaleArtifactError("near_duplicate_scope changed since `hash`; re-run `hash`.")
     pairs = pd.read_csv(pairs_path)
     return pairs[pairs["distance"] <= split_cfg.phash_hamming_threshold].reset_index(drop=True)
+
+
+def _verification_settings(ctx: Context) -> dict[str, Any]:
+    split_cfg = ctx.cfg.split
+    return {
+        **split_cfg.near_duplicate_verification.model_dump(mode="json"),
+        "phash_hamming_threshold": split_cfg.phash_hamming_threshold,
+        "near_duplicate_scope": split_cfg.near_duplicate_scope,
+    }
+
+
+def run_verify(ctx: Context, hashes: pd.DataFrame, *, workers: int = 1) -> dict[str, Any]:
+    """Geometrically verify the pHash candidate pairs, one subset at a time.
+
+    Per-subset results are written as they finish, so an interrupted run resumes where it
+    stopped. Results computed with different settings are discarded, not reused.
+    """
+    verification = ctx.cfg.split.near_duplicate_verification
+    if verification.method == "none":
+        raise ValueError("split.near_duplicate_verification.method is 'none'; nothing to verify")
+    out = ctx.out_dir / "hashes" / "verification"
+    meta_path = out / "verification_meta.json"
+    settings = _verification_settings(ctx)
+    if meta_path.is_file() and json.loads(meta_path.read_text(encoding="utf-8")) != settings:
+        for stale in out.glob("verified_pairs*.csv"):
+            stale.unlink()
+    write_json(meta_path, settings)
+
+    candidates = load_candidate_pairs(ctx, hashes)
+    subset_of = dict(zip(hashes["image_id"], hashes["subset"], strict=True))
+    candidates = candidates.assign(subset=candidates["image_a"].map(subset_of))
+    paths = {r.image_id: r.image_path for r in ctx.records()}
+    parts = []
+    for subset in sorted(candidates["subset"].dropna().unique()):
+        part_path = out / f"verified_pairs.{subset}.csv"
+        if part_path.is_file():
+            parts.append(pd.read_csv(part_path))
+            continue
+        result = verify_pairs(
+            candidates[candidates["subset"] == subset].drop(columns="subset"),
+            paths.__getitem__,
+            min_inliers=verification.min_inliers,
+            max_side=verification.max_side,
+            n_features=verification.n_features,
+            ratio=verification.ratio,
+            ransac_reproj_px=verification.ransac_reproj_px,
+            workers=workers,
+            progress=ctx.progress,
+        ).assign(subset=subset)
+        write_csv(part_path, result)
+        parts.append(result)
+    columns = ["image_a", "image_b", "distance", "inliers", "verified", "subset"]
+    verified = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
+    write_csv(out / "verified_pairs.csv", verified)
+
+    edges = verified[verified["verified"].astype(bool)]
+    threshold = ctx.cfg.split.phash_hamming_threshold
+    diagnostics = grouping_diagnostics(
+        hashes, edges, ctx.cfg.split.sequence_block_size, [threshold]
+    )
+    write_csv(out / "grouping_diagnostics_verified.csv", diagnostics)
+    by_distance = (
+        verified.groupby(["subset", "distance"])["verified"]
+        .agg(candidates="size", verified="sum")
+        .reset_index()
+    )
+    write_csv(out / "verification_by_distance.csv", by_distance)
+    summary = {
+        "settings": settings,
+        "candidate_pairs": len(verified),
+        "verified_pairs": len(edges),
+        "largest_group_fraction": float(diagnostics["largest_fraction"].max())
+        if not diagnostics.empty
+        else 0.0,
+    }
+    write_json(out / "verification_summary.json", summary)
+    return summary
+
+
+def load_split_pairs(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
+    """Grouping edges for the split: pHash candidates within the current threshold, kept
+    only if geometrically verified when verification is enabled."""
+    if ctx.cfg.split.near_duplicate_verification.method == "none":
+        return load_candidate_pairs(ctx, hashes)
+    out = ctx.out_dir / "hashes" / "verification"
+    meta_path, pairs_path = out / "verification_meta.json", out / "verified_pairs.csv"
+    if not (meta_path.is_file() and pairs_path.is_file()):
+        raise StaleArtifactError(f"No verified pairs in {out}; run `verify` first.")
+    if json.loads(meta_path.read_text(encoding="utf-8")) != _verification_settings(ctx):
+        raise StaleArtifactError("Verification settings changed since `verify`; re-run it.")
+    verified = pd.read_csv(pairs_path)
+    edges = verified[verified["verified"].astype(bool)]
+    return edges[["image_a", "image_b", "distance"]].reset_index(drop=True)
 
 
 # --------------------------------------------------------------------------- split
@@ -286,6 +381,9 @@ def run_split(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
             "sequence_block_size": split_cfg.sequence_block_size,
             "sequence_embargo": split_cfg.sequence_embargo,
             "phash_hamming_threshold": split_cfg.phash_hamming_threshold,
+            "near_duplicate_verification": dict(
+                split_cfg.near_duplicate_verification.model_dump(mode="json")
+            ),
             "near_duplicate_pairs_used": len(pairs),
             "max_group_fraction": split_cfg.max_group_fraction,
             "subsets": list(ctx.cfg.subsets.include),

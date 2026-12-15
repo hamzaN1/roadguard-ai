@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -119,6 +120,15 @@ def cmd_hash(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify(args: argparse.Namespace) -> int:
+    from roadguard.data.pipeline import load_hashes, run_verify
+
+    ctx = _context(args)
+    summary = run_verify(ctx, load_hashes(ctx), workers=args.workers)
+    print(json.dumps(summary, indent=2, default=str))
+    return 0
+
+
 def cmd_split(args: argparse.Namespace) -> int:
     from roadguard.data.pipeline import load_hashes, run_split
     from roadguard.data.split import split_summary
@@ -178,6 +188,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("hash", help="Hash images; duplicate and adjacency analysis")
     _add_common(p)
     p.set_defaults(func=cmd_hash)
+
+    p = sub.add_parser("verify", help="Geometrically verify near-duplicate candidate pairs")
+    _add_common(p)
+    p.add_argument("--workers", type=int, default=os.cpu_count() or 1, help="OpenCV threads")
+    p.set_defaults(func=cmd_verify)
 
     p = sub.add_parser("split", help="Build the leakage-aware split manifest")
     _add_common(p)

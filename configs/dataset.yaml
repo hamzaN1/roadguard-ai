@@ -51,9 +51,22 @@ background:
 split:
   seed: 20221029
   ratios: {train: 0.70, val: 0.15, test: 0.15}
-  sequence_block_size: 25        # PROVISIONAL: set from the adjacency-similarity analysis
-  sequence_embargo: 2            # PROVISIONAL: train images within this many indices of val/test are excluded
-  phash_hamming_threshold: 6     # PROVISIONAL: set from inspected near-duplicate pairs
+  # Evidence: reports/dataset_audit/ (adjacency_profile.csv, geometric_check.csv, verification/).
+  # Filename order carries no capture order (lag-1 pHash distance equals random pairs in every
+  # subset), so sequence blocks and the embargo are disabled.
+  sequence_block_size: 1
+  sequence_embargo: 0
+  # pHash pairs up to this distance are *candidates*; only geometrically verified pairs group
+  # images. Real same-scene pairs occur up to distance 10+ while pHash alone chains unrelated
+  # look-alike scenes (e.g. Norway highways), so no pHash-only threshold is safe.
+  phash_hamming_threshold: 12
   phash_inspection_ceiling: 12   # pairs up to this distance are computed for inspection
   near_duplicate_scope: subset
-  max_group_fraction: 0.02       # PROVISIONAL: split fails if a group exceeds this share of its subset
+  max_group_fraction: 0.02       # split fails if a group exceeds this share of its subset
+  near_duplicate_verification:
+    method: orb_homography
+    min_inliers: 15              # random within-subset pairs: max 9 inliers (n=360)
+    max_side: 640                # 1280 raised random-pair false matches on Norway
+    n_features: 1500
+    ratio: 0.75
+    ransac_reproj_px: 5.0

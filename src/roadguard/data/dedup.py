@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -155,15 +157,70 @@ def suggest_block_size(profile: pd.DataFrame, tolerance: float = 0.9) -> dict[st
     return out
 
 
+_REDUCED_GRAYSCALE = {
+    8: cv2.IMREAD_REDUCED_GRAYSCALE_8,
+    4: cv2.IMREAD_REDUCED_GRAYSCALE_4,
+    2: cv2.IMREAD_REDUCED_GRAYSCALE_2,
+}
+
+
 def _load_gray(path: Path, max_side: int) -> NDArray[np.uint8]:
-    """Grayscale image downscaled so its longer side is at most ``max_side`` pixels."""
-    image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    """Grayscale image downscaled so its longer side is at most ``max_side`` pixels.
+
+    Large JPEGs are decoded at a reduced scale (1/2, 1/4 or 1/8, never below ``max_side``)
+    before the final resize, which makes 4K frames much cheaper to load.
+    """
+    with Image.open(path) as im:
+        longest = max(im.size)
+    flag = next(
+        (f for factor, f in _REDUCED_GRAYSCALE.items() if longest / factor >= max_side),
+        cv2.IMREAD_GRAYSCALE,
+    )
+    image = cv2.imread(str(path), flag)
     if image is None:
         raise ValueError(f"cannot read image: {path}")
     scale = max_side / max(image.shape[:2])
     if scale < 1:
         image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     return np.asarray(image, dtype=np.uint8)
+
+
+@dataclass(frozen=True)
+class OrbFeatures:
+    """Keypoint coordinates (N x 2, float32) and ORB descriptors (N x 32, uint8)."""
+
+    points: NDArray[np.float32]
+    descriptors: NDArray[np.uint8]
+
+
+def orb_features(path: Path, *, max_side: int = 640, n_features: int = 1500) -> OrbFeatures:
+    orb = cv2.ORB.create(nfeatures=n_features)
+    keypoints, descriptors = orb.detectAndCompute(_load_gray(path, max_side), None)
+    if descriptors is None or len(keypoints) == 0:
+        return OrbFeatures(np.zeros((0, 2), np.float32), np.zeros((0, 32), np.uint8))
+    points = np.array([kp.pt for kp in keypoints], dtype=np.float32)
+    return OrbFeatures(points, np.asarray(descriptors, dtype=np.uint8))
+
+
+def match_inliers(
+    a: OrbFeatures, b: OrbFeatures, *, ratio: float = 0.75, ransac_reproj_px: float = 5.0
+) -> int:
+    """RANSAC-homography inliers among Lowe-ratio-tested ORB matches from ``a`` to ``b``.
+    Returns 0 when fewer than 4 matches survive the ratio test."""
+    if len(a.points) < 4 or len(b.points) < 4:
+        return 0
+    matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
+    good = [
+        pair[0]
+        for pair in matcher.knnMatch(a.descriptors, b.descriptors, k=2)
+        if len(pair) == 2 and pair[0].distance < ratio * pair[1].distance
+    ]
+    if len(good) < 4:
+        return 0
+    src = a.points[[m.queryIdx for m in good]].reshape(-1, 1, 2)
+    dst = b.points[[m.trainIdx for m in good]].reshape(-1, 1, 2)
+    _, mask = cv2.findHomography(src, dst, cv2.RANSAC, ransac_reproj_px)
+    return 0 if mask is None else int(mask.sum())
 
 
 def geometric_inliers(
@@ -180,25 +237,57 @@ def geometric_inliers(
     A geometric check that two images show the same scene from a similar viewpoint. It is
     independent of the pHash, which only compares low-frequency layout. Images of
     different places sharing a generic road layout produce few geometrically consistent
-    matches. Returns 0 when fewer than 4 matches survive the ratio test.
+    matches.
     """
-    orb = cv2.ORB.create(nfeatures=n_features)
-    kp_a, des_a = orb.detectAndCompute(_load_gray(path_a, max_side), None)
-    kp_b, des_b = orb.detectAndCompute(_load_gray(path_b, max_side), None)
-    if des_a is None or des_b is None or len(kp_a) < 4 or len(kp_b) < 4:
-        return 0
-    matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
-    good = [
-        pair[0]
-        for pair in matcher.knnMatch(des_a, des_b, k=2)
-        if len(pair) == 2 and pair[0].distance < ratio * pair[1].distance
-    ]
-    if len(good) < 4:
-        return 0
-    src = np.array([kp_a[m.queryIdx].pt for m in good], dtype=np.float32).reshape(-1, 1, 2)
-    dst = np.array([kp_b[m.trainIdx].pt for m in good], dtype=np.float32).reshape(-1, 1, 2)
-    _, mask = cv2.findHomography(src, dst, cv2.RANSAC, ransac_reproj_px)
-    return 0 if mask is None else int(mask.sum())
+    return match_inliers(
+        orb_features(path_a, max_side=max_side, n_features=n_features),
+        orb_features(path_b, max_side=max_side, n_features=n_features),
+        ratio=ratio,
+        ransac_reproj_px=ransac_reproj_px,
+    )
+
+
+def verify_pairs(
+    pairs: pd.DataFrame,
+    path_of: Callable[[str], Path],
+    *,
+    min_inliers: int = 15,
+    max_side: int = 640,
+    n_features: int = 1500,
+    ratio: float = 0.75,
+    ransac_reproj_px: float = 5.0,
+    workers: int = 1,
+    progress: bool = False,
+) -> pd.DataFrame:
+    """Geometrically verify every candidate pair (columns ``image_a``, ``image_b``, ...).
+
+    ORB features are computed once per image, then every pair is matched. Returns the input
+    pairs with ``inliers`` and ``verified`` (``inliers >= min_inliers``) columns added, in
+    the input order. OpenCV releases the GIL, so ``workers`` threads run in parallel.
+    """
+    out = pairs.reset_index(drop=True).copy()
+    if out.empty:
+        return out.assign(inliers=pd.Series(dtype=int), verified=pd.Series(dtype=bool))
+    ids = sorted(set(out["image_a"]) | set(out["image_b"]))
+
+    def _features(image_id: str) -> OrbFeatures:
+        return orb_features(path_of(image_id), max_side=max_side, n_features=n_features)
+
+    def _match(job: tuple[str, str]) -> int:
+        return match_inliers(
+            features[job[0]], features[job[1]], ratio=ratio, ransac_reproj_px=ransac_reproj_px
+        )
+
+    jobs = list(zip(out["image_a"].astype(str), out["image_b"].astype(str), strict=True))
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        feats = tqdm(pool.map(_features, ids), total=len(ids), desc="orb", disable=not progress)
+        features = dict(zip(ids, feats, strict=True))
+        inliers = list(
+            tqdm(pool.map(_match, jobs), total=len(jobs), desc="match", disable=not progress)
+        )
+    out["inliers"] = np.asarray(inliers, dtype=int)
+    out["verified"] = out["inliers"] >= min_inliers
+    return out
 
 
 def geometric_check(

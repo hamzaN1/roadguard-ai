@@ -150,6 +150,23 @@ class BackgroundConfig(_Strict):
     max_fraction: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
+class VerificationConfig(_Strict):
+    """Geometric verification of pHash candidate pairs.
+
+    ``none``: every pHash pair within the threshold is a grouping edge. ``orb_homography``:
+    a candidate pair is an edge only if ORB matches between the two images (each downscaled
+    so its longer side is at most ``max_side``) have at least ``min_inliers`` RANSAC
+    homography inliers.
+    """
+
+    method: Literal["none", "orb_homography"] = "none"
+    min_inliers: int = Field(default=15, ge=4)
+    max_side: int = Field(default=640, ge=64)
+    n_features: int = Field(default=1500, ge=100)
+    ratio: float = Field(default=0.75, gt=0.0, lt=1.0)
+    ransac_reproj_px: float = Field(default=5.0, gt=0.0)
+
+
 class SplitConfig(_Strict):
     seed: int
     ratios: dict[SplitName, float]
@@ -164,6 +181,7 @@ class SplitConfig(_Strict):
     # Fail the split if any group holds more than this fraction of its subset (guards against
     # transitive near-duplicate chaining collapsing a subset into one group).
     max_group_fraction: float = Field(default=0.02, gt=0.0, le=1.0)
+    near_duplicate_verification: VerificationConfig = VerificationConfig()
 
     @field_validator("ratios")
     @classmethod
