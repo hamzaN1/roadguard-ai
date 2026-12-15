@@ -10,11 +10,11 @@
 | Item | Finding (observed) |
 |---|---|
 | Project directory | `roadguard-ai/` contains **only `CLAUDE.md`**. No source, configs, notebooks, tests, docs, Docker files or data. |
-| Git | **Not a Git repository.** No history, branches or remote. Git 2.54.0 is installed; a global `user.name` is set; an SSH key exists in `~/.ssh`. GitHub CLI (`gh`) is **not** installed. |
+| Git | **Not a Git repository.** No history, branches or remote. Git 2.54.0 is installed. GitHub CLI (`gh`) was not installed at the time. |
 | Python | Python 3.10.11 (default on PATH) and 3.13.4 (via `py -3.13`). No conda, no `uv`. No project virtual environment. |
 | Global Python 3.10 packages | torch 2.12.0+cpu, opencv (cv2) 4.10.0, numpy 2.2.6, pandas 2.3.3, Pillow 12.2.0, PyYAML 6.0.2, fastapi 0.141.1, SQLAlchemy 2.0.35. **Missing:** ultralytics, torchvision, mlflow, pytest, imagehash, geoalchemy2. `torch.cuda.is_available()` → `False`. |
 | Node | Node v24.12.0, npm 11.6.2. |
-| Docker | Docker 29.8.2, Docker Compose v5.5.1, daemon running. Local images: `postgres:18` (no PostGIS) and an unrelated `emergence:dev` (leave untouched). |
+| Docker | Docker 29.8.2, Docker Compose v5.5.1, daemon running. A plain `postgres:18` image (no PostGIS) is present locally. |
 | Hardware | Intel Core i5-8365U (4C/8T), 15.7 GB RAM, Intel UHD Graphics 620 (**no CUDA GPU**). |
 | Disk | **C: has 15.8 GB free.** |
 | Datasets / weights | None found in the project, Desktop, Downloads or Documents (searched for `*rdd*`, `*road*damage*`, `*.pt`, `yolo11*`). |
@@ -23,7 +23,7 @@
 
 - Record: figshare article 21431547, DOI `10.6084/m9.figshare.21431547.v1`, version 1, published 2022-10-29.
 - Files: `RDD2022_released_through_CRDDC2022.zip`, **13,264,172,619 bytes (~13.26 GB)**, md5 `b62bd51d2ffcfaa76c60f234f0cc2bb3`; plus `Directory_Structure_CRDDC_RDD2022.txt`, `File_List_CRDDC_RDD2022.txt` and `label_map.pbtxt`.
-- Directory structure (from the published listing): `RDD2022/{Japan, India, Czech, Norway, United_States, China_MotorBike, China_Drone}/train/{images, annotations/xmls}`. **Every `test/` folder has `images/` only, with no annotations.** `China_Drone` has no `test/` folder.
+- Directory structure (from the published listing; see the Phase 1 update in `docs/data_dictionary.md` for the verified archive layout): `RDD2022/{Japan, India, Czech, Norway, United_States, China_MotorBike, China_Drone}/train/{images, annotations/xmls}`. **Every `test/` folder has `images/` only, with no annotations.** `China_Drone` has no `test/` folder.
 - `label_map.pbtxt` defines four labels: D00 (id 1), D10 (2), D20 (3), D40 (4).
 - **License: the figshare API returns `null`.** The arXiv paper itself is CC BY-SA 4.0, but that licenses the paper, not necessarily the dataset. **Unresolved; must be confirmed before redistributing any images (including sample visualisations in a public repo).**
 - Reported (not yet measured by us): 47,420 images, >55,000 damage instances, six countries. Third-party sources report labels beyond the four classes (e.g. D43, D44, D50, Repair) in the released XMLs. **To be measured in the Phase 1 audit.**
@@ -56,7 +56,7 @@ Everything in the CLAUDE.md layout: `README.md`, `.gitignore`, `.env.example`, `
 | **Google Drive space**: ≥ ~5 GB minimum for checkpoints/runs/manifests; **≥ ~30 GB if you want to keep the 13.26 GB zip on Drive** | Persistent artifacts across Colab disconnects. The free 15 GB tier cannot comfortably hold the zip + outputs | You: confirm quota |
 | **RDD2022 license confirmation** | Governs whether sample images may appear in a public repo or demo | You and me (check paper/CRDDC terms) |
 | **Local Python 3.12 (recommended)** or reuse 3.10 | Match the Colab runtime's Python version (verify in Colab first) to avoid dependency drift | You approve the install |
-| **GitHub remote** (optional now) | CI (GitHub Actions) only runs once a remote exists. SSH key present; `gh` not installed | You |
+| **GitHub remote** (optional now) | CI (GitHub Actions) only runs once a remote exists | You |
 | **Local road images + permission** | Phases 3–4 | You |
 | **Colab MCP connection** (optional) | Lets me run audit/training cells and read real outputs directly | You, at the start of the Phase 1 audit |
 

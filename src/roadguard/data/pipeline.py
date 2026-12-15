@@ -13,6 +13,7 @@ Ultralytics ``images`` -> ``labels`` path convention, so images are never copied
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,12 @@ from roadguard.data.dedup import (
 )
 from roadguard.data.manifest import load_manifest, write_manifest
 from roadguard.data.records import ImageRecord, discover_records, find_dataset_root
-from roadguard.data.split import build_split_manifest, check_isolation, split_summary
+from roadguard.data.split import (
+    build_split_manifest,
+    check_isolation,
+    grouping_diagnostics,
+    split_summary,
+)
 from roadguard.data.validate import validate_labels
 from roadguard.data.voc import parse_voc
 
@@ -182,40 +188,79 @@ def load_hashes(ctx: Context) -> pd.DataFrame:
     return pd.read_csv(ctx.out_dir / "hashes" / "hashes.csv", dtype={"sequence_index": "Int64"})
 
 
+class StaleArtifactError(RuntimeError):
+    """A stage's inputs were produced with settings incompatible with the current config."""
+
+
 def run_adjacency(ctx: Context, hashes: pd.DataFrame) -> dict[str, Any]:
-    """Similarity of nearby-index images vs random pairs, plus duplicate statistics."""
+    """Adjacency profile, near-duplicate pairs up to the inspection ceiling, and grouping
+    diagnostics for each candidate threshold (the evidence for the split settings)."""
+    split_cfg = ctx.cfg.split
     out = ctx.out_dir / "hashes"
-    profile = adjacency_profile(hashes, seed=ctx.cfg.split.seed)
+    profile = adjacency_profile(hashes, seed=split_cfg.seed)
     write_csv(out / "adjacency_profile.csv", profile)
     pairs = near_duplicate_pairs(
-        hashes, ctx.cfg.split.phash_hamming_threshold, ctx.cfg.split.near_duplicate_scope
+        hashes, split_cfg.phash_inspection_ceiling, split_cfg.near_duplicate_scope
     )
     write_csv(out / "near_duplicate_pairs.csv", pairs)
+    thresholds = {*range(0, split_cfg.phash_inspection_ceiling + 1, 2)}
+    thresholds |= {split_cfg.phash_hamming_threshold, split_cfg.phash_inspection_ceiling}
+    diagnostics = grouping_diagnostics(hashes, pairs, split_cfg.sequence_block_size, thresholds)
+    write_csv(out / "grouping_diagnostics.csv", diagnostics)
+    at_threshold = diagnostics[diagnostics["phash_threshold"] == split_cfg.phash_hamming_threshold]
     summary = {
-        "phash_hamming_threshold": ctx.cfg.split.phash_hamming_threshold,
+        "phash_inspection_ceiling": split_cfg.phash_inspection_ceiling,
+        "near_duplicate_scope": split_cfg.near_duplicate_scope,
+        "configured_phash_threshold": split_cfg.phash_hamming_threshold,
+        "configured_block_size": split_cfg.sequence_block_size,
         "exact_duplicate_groups": len(exact_duplicate_groups(hashes)),
-        "near_duplicate_pairs": len(pairs),
-        "near_duplicate_distance_histogram": pairs["distance"]
-        .value_counts()
-        .sort_index()
-        .to_dict(),
+        "near_duplicate_pairs_up_to_ceiling": len(pairs),
+        "near_duplicate_distance_histogram": {
+            str(k): int(v) for k, v in pairs["distance"].value_counts().sort_index().items()
+        },
+        "largest_group_fraction_at_configured_settings": float(
+            at_threshold["largest_fraction"].max()
+        ),
         "suggested_block_size_per_subset": suggest_block_size(profile),
-        "configured_block_size": ctx.cfg.split.sequence_block_size,
     }
     write_json(out / "dedup_summary.json", summary)
     return summary
 
 
+def load_split_pairs(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
+    """Near-duplicate pairs for the split, filtered to the *current* threshold.
+
+    Pairs saved by the hash stage are reused only if they were computed up to a ceiling
+    at least as large as the current threshold (and with the same scope); otherwise this
+    refuses rather than silently under-detecting near duplicates.
+    """
+    split_cfg = ctx.cfg.split
+    out = ctx.out_dir / "hashes"
+    pairs_path, summary_path = out / "near_duplicate_pairs.csv", out / "dedup_summary.json"
+    if not pairs_path.is_file():
+        return near_duplicate_pairs(
+            hashes, split_cfg.phash_hamming_threshold, split_cfg.near_duplicate_scope
+        )
+    if not summary_path.is_file():
+        raise StaleArtifactError(f"{pairs_path} exists without {summary_path}; re-run `hash`.")
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    ceiling = int(summary.get("phash_inspection_ceiling", -1))
+    if split_cfg.phash_hamming_threshold > ceiling:
+        raise StaleArtifactError(
+            f"phash_hamming_threshold={split_cfg.phash_hamming_threshold} exceeds the ceiling "
+            f"({ceiling}) used when pairs were computed; re-run `hash` with a higher "
+            "phash_inspection_ceiling."
+        )
+    if summary.get("near_duplicate_scope") != split_cfg.near_duplicate_scope:
+        raise StaleArtifactError("near_duplicate_scope changed since `hash`; re-run `hash`.")
+    pairs = pd.read_csv(pairs_path)
+    return pairs[pairs["distance"] <= split_cfg.phash_hamming_threshold].reset_index(drop=True)
+
+
 # --------------------------------------------------------------------------- split
 def run_split(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
     split_cfg = ctx.cfg.split
-    pairs_path = ctx.out_dir / "hashes" / "near_duplicate_pairs.csv"
-    if pairs_path.is_file():
-        pairs = pd.read_csv(pairs_path)
-    else:
-        pairs = near_duplicate_pairs(
-            hashes, split_cfg.phash_hamming_threshold, split_cfg.near_duplicate_scope
-        )
+    pairs = load_split_pairs(ctx, hashes)
     manifest = build_split_manifest(
         hashes,
         ratios=split_cfg.ratios,
@@ -223,6 +268,7 @@ def run_split(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
         block_size=split_cfg.sequence_block_size,
         embargo=split_cfg.sequence_embargo,
         near_pairs=pairs,
+        max_group_fraction=split_cfg.max_group_fraction,
     )
     violations = check_isolation(manifest, pairs)
     out = ctx.out_dir / "splits"
@@ -240,10 +286,12 @@ def run_split(ctx: Context, hashes: pd.DataFrame) -> pd.DataFrame:
             "sequence_block_size": split_cfg.sequence_block_size,
             "sequence_embargo": split_cfg.sequence_embargo,
             "phash_hamming_threshold": split_cfg.phash_hamming_threshold,
+            "near_duplicate_pairs_used": len(pairs),
+            "max_group_fraction": split_cfg.max_group_fraction,
             "subsets": list(ctx.cfg.subsets.include),
         },
     )
-    write_csv(out / "split_summary.csv", split_summary(manifest))
+    write_csv(out / "split_summary.csv", split_summary(manifest, split_cfg.ratios))
     return manifest
 
 

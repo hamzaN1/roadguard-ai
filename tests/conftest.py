@@ -106,7 +106,16 @@ def dataset_config_dict(**split_overrides: Any) -> dict[str, Any]:
     raw = load_yaml(REPO_ROOT / "configs" / "dataset.yaml")
     raw["subsets"] = {"include": ["Japan", "India"], "exclude": ["China_Drone"]}
     raw["classes"]["drop_labels"] = ["D43"]
-    raw["split"].update({"sequence_block_size": 3, "sequence_embargo": 1, **split_overrides})
+    # Tiny subsets make any group a large share, so the group-size guard is relaxed here
+    # (it is tested separately in test_dedup_split.py).
+    raw["split"].update(
+        {
+            "sequence_block_size": 3,
+            "sequence_embargo": 1,
+            "max_group_fraction": 0.6,
+            **split_overrides,
+        }
+    )
     return raw
 
 

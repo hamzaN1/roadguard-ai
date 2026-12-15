@@ -60,6 +60,8 @@ def test_expand_env_missing_required_var() -> None:
         lambda d: d["subsets"].update(include=["Japan"], exclude=["Japan"]),
         lambda d: d["source"].update(archive_md5="not-an-md5"),
         lambda d: d.update(unexpected_key=1),
+        lambda d: d["split"].update(phash_hamming_threshold=13, phash_inspection_ceiling=12),
+        lambda d: d["split"].update(max_group_fraction=0),
     ],
 )
 def test_invalid_dataset_configs_rejected(mutate, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

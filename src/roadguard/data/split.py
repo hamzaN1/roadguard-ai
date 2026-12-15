@@ -144,6 +144,47 @@ def apply_embargo(manifest: pd.DataFrame, embargo: int) -> pd.DataFrame:
     return out
 
 
+class GroupSizeError(ValueError):
+    """A group is so large that a group-level split cannot honour the target ratios."""
+
+
+def group_size_report(grouped: pd.DataFrame) -> pd.DataFrame:
+    """Per subset: images, groups, largest group and its share of the subset."""
+    sizes = grouped.groupby(["subset", "group_id"]).size().rename("size").reset_index()
+    report = sizes.groupby("subset").agg(
+        images=("size", "sum"), groups=("size", "count"), largest_group=("size", "max")
+    )
+    report["largest_fraction"] = report["largest_group"] / report["images"]
+    return pd.DataFrame(report.reset_index())
+
+
+def grouping_diagnostics(
+    hashes: pd.DataFrame,
+    pairs: pd.DataFrame,
+    block_size: int,
+    thresholds: Iterable[int],
+) -> pd.DataFrame:
+    """Group statistics for each candidate pHash threshold at a fixed block size.
+
+    This is the evidence for choosing ``phash_hamming_threshold``: union-find is transitive,
+    so a loose threshold can chain visually similar scenes into a few huge groups.
+    """
+    from roadguard.data.dedup import exact_duplicate_groups
+
+    base = hashes.sort_values("image_id").reset_index(drop=True)
+    exact = exact_duplicate_groups(base)
+    frames = []
+    for threshold in sorted(set(thresholds)):
+        used = pairs[pairs["distance"] <= threshold]
+        grouped = base.assign(group_id=assign_groups(base, block_size, exact, used))
+        report = group_size_report(grouped)
+        report.insert(0, "phash_threshold", threshold)
+        report.insert(1, "block_size", block_size)
+        report["pairs_used"] = len(used)
+        frames.append(report)
+    return pd.concat(frames, ignore_index=True)
+
+
 def build_split_manifest(
     hashes: pd.DataFrame,
     *,
@@ -152,12 +193,29 @@ def build_split_manifest(
     block_size: int,
     embargo: int,
     near_pairs: pd.DataFrame | None,
+    max_group_fraction: float | None = None,
 ) -> pd.DataFrame:
-    """Full pipeline: groups -> group-level split -> embargo. Sorted by ``image_id``."""
+    """Full pipeline: groups -> size check -> group-level split -> embargo.
+
+    Sorted by ``image_id``. Raises :class:`GroupSizeError` if any group exceeds
+    ``max_group_fraction`` of its subset.
+    """
     from roadguard.data.dedup import exact_duplicate_groups
 
     base = hashes.sort_values("image_id").reset_index(drop=True)
     base["group_id"] = assign_groups(base, block_size, exact_duplicate_groups(base), near_pairs)
+    if max_group_fraction is not None:
+        report = group_size_report(base)
+        too_big = report[report["largest_fraction"] > max_group_fraction]
+        if not too_big.empty:
+            details = "; ".join(
+                f"{r.subset}: largest group {r.largest_group}/{r.images} ({r.largest_fraction:.1%})"
+                for r in too_big.itertuples(index=False)
+            )
+            raise GroupSizeError(
+                f"Groups exceed max_group_fraction={max_group_fraction}: {details}. "
+                "Lower phash_hamming_threshold or sequence_block_size (see grouping diagnostics)."
+            )
     base["split"] = split_groups(base, ratios, seed)
     manifest = apply_embargo(base, embargo)
     columns = [
@@ -190,8 +248,20 @@ def check_isolation(manifest: pd.DataFrame, near_pairs: pd.DataFrame | None = No
     return violations
 
 
-def split_summary(manifest: pd.DataFrame) -> pd.DataFrame:
+def split_summary(
+    manifest: pd.DataFrame, ratios: Mapping[SplitName, float] | None = None
+) -> pd.DataFrame:
+    """Counts per subset and split, plus achieved fractions (of each subset's images)
+    and, if ``ratios`` is given, the target fractions alongside."""
     table: Any = manifest.pivot_table(
         index="subset", columns="split", values="image_id", aggfunc="count", fill_value=0
     )
+    table = table.reindex(columns=[*SPLIT_NAMES, EXCLUDED], fill_value=0)
+    totals = table.sum(axis=1)
+    for split in SPLIT_NAMES:
+        table[f"frac_{split}"] = (table[split] / totals).round(4)
+        if ratios is not None:
+            table[f"target_{split}"] = ratios[split]
+    table[f"frac_{EXCLUDED}"] = (table[EXCLUDED] / totals).round(4)
+    table.columns.name = None
     return pd.DataFrame(table.reset_index())

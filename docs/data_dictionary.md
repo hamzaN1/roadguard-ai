@@ -8,7 +8,8 @@
 | DOI | 10.6084/m9.figshare.21431547.v1 (version 1, published 2022-10-29) | Verified |
 | Archive | `RDD2022_released_through_CRDDC2022.zip`, 13,264,172,619 bytes, md5 `b62bd51d2ffcfaa76c60f234f0cc2bb3` | Verified (published values; checked on download) |
 | Licence | **Not stated on the figshare record** (`license: null`). The arXiv paper is CC BY-SA 4.0, which covers the paper, not necessarily the data | **Unresolved.** Do not redistribute imagery |
-| Layout | `<Subset>/train/images/*.jpg`, `<Subset>/train/annotations/xmls/*.xml`, `<Subset>/test/images/*.jpg` | Verified from the published listing; confirm on extraction |
+| Archive structure | Outer zip contains seven **stored (uncompressed) inner zips** `RDD2022/<Subset>.zip`; each holds `<Subset>/train/images/*.jpg`, `<Subset>/train/annotations/xmls/*.xml` and (except China_Drone) `<Subset>/test/images/*.jpg` | Verified 2026-12-15 by reading the remote zip central directories via HTTP range requests; per-folder counts match the published listing |
+| Inner zip sizes | China_Drone 0.16 GB, China_MotorBike 0.19 GB, Czech 0.26 GB, India 0.53 GB, Japan 1.07 GB, **Norway 10.61 GB**, United_States 0.44 GB | Verified (zip directory). Norway accounts for ~80 % of the bytes, which suggests much higher-resolution images. The audit will report resolutions; this matters for training image size |
 | Test labels | None. Official `test/` folders contain images only | Verified from the published listing |
 
 ### Published file listing (measured)
@@ -64,6 +65,13 @@ Groups are merged with union-find and assigned whole to a split with a seeded, d
 An **embargo** then marks training images within `sequence_embargo` indices of any val/test image as
 `excluded`. This covers neighbouring frames that straddle a block boundary. Excluded images remain in the
 manifest with their reason.
+
+**Safeguards.** Near-duplicate pairs are computed once, up to `phash_inspection_ceiling`. The split
+uses only pairs within the current `phash_hamming_threshold` and refuses to run if the threshold exceeds
+the ceiling recorded at hash time. Because union-find is transitive, similar scenes can chain into huge
+groups, so `hashes/grouping_diagnostics.csv` reports the largest group per subset for each candidate
+threshold. The split fails if any group exceeds `max_group_fraction` of its subset. `split_summary.csv`
+reports achieved vs target fractions per subset.
 
 **Assumptions to verify in the audit (pending):** whether filename index order reflects capture order
 (adjacency profile), the block size, the pHash threshold, and the embargo width. Each decision and its

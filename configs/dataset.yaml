@@ -54,4 +54,6 @@ split:
   sequence_block_size: 25        # PROVISIONAL: set from the adjacency-similarity analysis
   sequence_embargo: 2            # PROVISIONAL: train images within this many indices of val/test are excluded
   phash_hamming_threshold: 6     # PROVISIONAL: set from inspected near-duplicate pairs
+  phash_inspection_ceiling: 12   # pairs up to this distance are computed for inspection
   near_duplicate_scope: subset
+  max_group_fraction: 0.02       # PROVISIONAL: split fails if a group exceeds this share of its subset

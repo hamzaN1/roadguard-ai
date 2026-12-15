@@ -156,7 +156,14 @@ class SplitConfig(_Strict):
     sequence_block_size: int = Field(ge=1)
     sequence_embargo: int = Field(default=2, ge=0)
     phash_hamming_threshold: int = Field(ge=0, le=64)
+    # Pairs are computed up to this distance in the hash stage so that thresholds can be
+    # inspected and changed later without re-hashing; the split uses only pairs within
+    # phash_hamming_threshold.
+    phash_inspection_ceiling: int = Field(default=12, ge=0, le=64)
     near_duplicate_scope: Literal["subset", "global"] = "subset"
+    # Fail the split if any group holds more than this fraction of its subset (guards against
+    # transitive near-duplicate chaining collapsing a subset into one group).
+    max_group_fraction: float = Field(default=0.02, gt=0.0, le=1.0)
 
     @field_validator("ratios")
     @classmethod
@@ -168,6 +175,12 @@ class SplitConfig(_Strict):
         if abs(sum(ratios.values()) - 1.0) > 1e-6:
             raise ValueError("split ratios must sum to 1.0")
         return ratios
+
+    @model_validator(mode="after")
+    def _threshold_within_ceiling(self) -> SplitConfig:
+        if self.phash_hamming_threshold > self.phash_inspection_ceiling:
+            raise ValueError("phash_hamming_threshold must not exceed phash_inspection_ceiling")
+        return self
 
 
 class DatasetConfig(_Strict):

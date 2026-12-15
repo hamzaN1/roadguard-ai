@@ -16,11 +16,14 @@ from roadguard.data.dedup import (
 from roadguard.data.manifest import ManifestIntegrityError, load_manifest, write_manifest
 from roadguard.data.split import (
     EXCLUDED,
+    GroupSizeError,
     UnionFind,
     apply_embargo,
     assign_groups,
     build_split_manifest,
     check_isolation,
+    grouping_diagnostics,
+    split_summary,
 )
 
 RATIOS = {"train": 0.7, "val": 0.15, "test": 0.15}
@@ -210,3 +213,52 @@ def test_manifest_write_is_byte_stable_and_tamper_evident(tmp_path: Path) -> Non
     p1.write_text(p1.read_text(encoding="utf-8").replace(",test,", ",train,", 1), encoding="utf-8")
     with pytest.raises(ManifestIntegrityError):
         load_manifest(tmp_path / "a")
+
+
+def _chain(n: int = 100) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """n images in one subset; consecutive images linked by pairs of growing distance."""
+    hashes = _hashes({f"S_{i:03d}": f"{i:016x}" for i in range(n)})
+    pairs = pd.DataFrame(
+        {
+            "image_a": [f"S_{i:03d}" for i in range(n - 1)],
+            "image_b": [f"S_{i + 1:03d}" for i in range(n - 1)],
+            "distance": [i % 10 for i in range(n - 1)],
+        }
+    )
+    return hashes, pairs
+
+
+def test_grouping_diagnostics_shows_transitive_chaining() -> None:
+    hashes, pairs = _chain()
+    diag = grouping_diagnostics(hashes, pairs, block_size=1, thresholds=[0, 5, 9])
+    frac = dict(zip(diag["phash_threshold"], diag["largest_fraction"], strict=True))
+    assert frac[0] < frac[5] < frac[9]
+    assert frac[9] == 1.0  # every link used: the whole subset becomes one group
+    assert diag.loc[diag["phash_threshold"] == 9, "groups"].item() == 1
+
+
+def test_group_size_guard_rejects_mega_groups() -> None:
+    hashes, pairs = _chain()
+    kwargs = dict(ratios=RATIOS, seed=0, block_size=1, embargo=0)
+    with pytest.raises(GroupSizeError, match="largest group 100/100"):
+        build_split_manifest(hashes, near_pairs=pairs, max_group_fraction=0.1, **kwargs)  # type: ignore[arg-type]
+    ok = build_split_manifest(
+        hashes,
+        near_pairs=pairs[pairs["distance"] == 0],
+        max_group_fraction=0.1,
+        **kwargs,  # type: ignore[arg-type]
+    )
+    assert len(ok) == 100
+
+
+def test_split_summary_reports_achieved_and_target_fractions() -> None:
+    manifest = build_split_manifest(
+        _synthetic(), ratios=RATIOS, seed=7, block_size=10, embargo=1, near_pairs=None
+    )  # type: ignore[arg-type]
+    summary = split_summary(manifest, RATIOS).set_index("subset")
+    for subset in ("A", "B"):
+        row = summary.loc[subset]
+        total = row[["train", "val", "test", EXCLUDED]].sum()
+        assert total == (manifest["subset"] == subset).sum()
+        assert row["target_val"] == 0.15
+        assert abs(row["frac_val"] - 0.15) < 0.03

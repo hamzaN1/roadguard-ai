@@ -142,3 +142,54 @@ def test_cli_audit_and_missing_dataset(
     monkeypatch.setenv("ROADGUARD_DATA_ROOT", str(tmp_path / "nowhere"))
     with pytest.raises(FileNotFoundError, match="No dataset root"):
         cli_main(["audit", "--dataset-config", str(cfg_path), "--paths", str(paths_path)])
+
+
+def test_split_uses_pairs_filtered_to_current_threshold(
+    paths_cfg: PathsConfig, tmp_path: Path
+) -> None:
+    from roadguard.data.pipeline import StaleArtifactError, load_split_pairs
+
+    hashed = _ctx(DatasetConfig.model_validate(dataset_config_dict()), paths_cfg, tmp_path)
+    hashes = run_hashing(hashed)
+    run_adjacency(hashed, hashes)  # pairs computed up to the ceiling (12)
+    pairs_path = hashed.out_dir / "hashes" / "near_duplicate_pairs.csv"
+    fake = pd.DataFrame(
+        {"image_a": ["Japan_000001"], "image_b": ["Japan_000010"], "distance": [10]}
+    )
+    pd.concat([pd.read_csv(pairs_path), fake]).to_csv(pairs_path, index=False)
+
+    # Threshold 6: the distance-10 pair is computed but must not be used.
+    used = load_split_pairs(hashed, hashes)
+    assert (used["distance"] <= 6).all()
+    assert not ((used["image_a"] == "Japan_000001") & (used["image_b"] == "Japan_000010")).any()
+
+    # Threshold 10 (within the recorded ceiling): the pair is used.
+    loose = _ctx(
+        DatasetConfig.model_validate(dataset_config_dict(phash_hamming_threshold=10)),
+        paths_cfg,
+        tmp_path,
+    )
+    assert ((load_split_pairs(loose, hashes)["image_b"]) == "Japan_000010").any()
+
+    # Threshold above the ceiling used at hash time: refuse instead of under-detecting.
+    stale = _ctx(
+        DatasetConfig.model_validate(
+            dataset_config_dict(phash_hamming_threshold=14, phash_inspection_ceiling=16)
+        ),
+        paths_cfg,
+        tmp_path,
+    )
+    with pytest.raises(StaleArtifactError, match="exceeds the ceiling"):
+        run_split(stale, hashes)
+
+
+def test_hash_stage_writes_grouping_diagnostics(
+    dataset_cfg: DatasetConfig, paths_cfg: PathsConfig, tmp_path: Path
+) -> None:
+    ctx = _ctx(dataset_cfg, paths_cfg, tmp_path)
+    summary = run_adjacency(ctx, run_hashing(ctx))
+    diag = pd.read_csv(ctx.out_dir / "hashes" / "grouping_diagnostics.csv")
+    assert {0, 6, 12} <= set(diag["phash_threshold"])
+    assert set(diag["subset"]) == {"Japan", "India"}
+    assert summary["phash_inspection_ceiling"] == 12
+    assert 0 < summary["largest_group_fraction_at_configured_settings"] <= 1
