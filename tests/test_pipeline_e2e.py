@@ -1,0 +1,144 @@
+"""End-to-end: synthetic VOC dataset -> audit -> hash -> split -> convert -> validate."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from roadguard.cli import main as cli_main
+from roadguard.common.config import DatasetConfig, PathsConfig
+from roadguard.data.classes import UnknownLabelError
+from roadguard.data.manifest import load_manifest
+from roadguard.data.pipeline import (
+    Context,
+    load_hashes,
+    run_adjacency,
+    run_audit,
+    run_convert,
+    run_hashing,
+    run_split,
+    run_validate,
+)
+from roadguard.data.split import check_isolation
+from tests.conftest import MiniDataset, dataset_config_dict
+
+
+def _ctx(cfg: DatasetConfig, paths: PathsConfig, tmp_path: Path) -> Context:
+    return Context(cfg=cfg, paths=paths, out_dir=tmp_path / "out")
+
+
+def test_full_pipeline(
+    dataset_cfg: DatasetConfig, paths_cfg: PathsConfig, mini_dataset: MiniDataset, tmp_path: Path
+) -> None:
+    ctx = _ctx(dataset_cfg, paths_cfg, tmp_path)
+
+    audit = run_audit(ctx, decode_images=True, samples_per_subset=1)
+    assert len(audit.images) == 34  # 20 Japan + 10 India + 4 China_Drone (audited, not used)
+    assert set(audit.boxes["label"]) == {"D00", "D10", "D20", "D40", "D43"}
+    assert (audit.issues["issue"] == "out_of_bounds_box").sum() == 1
+    assert audit.images["readable"].all()
+    label_set = pd.read_csv(ctx.out_dir / "audit" / "label_set.csv")
+    assert not label_set.loc[label_set["label"] == "D43", "kept"].item()
+    assert "D43" in (ctx.out_dir / "audit" / "audit.md").read_text(encoding="utf-8")
+    assert list((ctx.out_dir / "audit" / "samples").glob("*.jpg"))
+
+    hashes = run_hashing(ctx)
+    assert len(hashes) == 30  # China_Drone excluded from baseline
+    summary = run_adjacency(ctx, hashes)
+    assert summary["exact_duplicate_groups"] == 1
+    pairs = pd.read_csv(ctx.out_dir / "hashes" / "near_duplicate_pairs.csv")
+    pair_set = {frozenset(p) for p in zip(pairs["image_a"], pairs["image_b"], strict=True)}
+    assert frozenset({"Japan_000000", "Japan_000019"}) in pair_set
+    assert frozenset({"India_000001", "India_000013"}) in pair_set
+
+    manifest = run_split(ctx, load_hashes(ctx))
+    assert check_isolation(manifest, pairs) == []
+    split_of = dict(zip(manifest["image_id"], manifest["group_id"], strict=True))
+    assert split_of["Japan_000000"] == split_of["Japan_000019"]
+    assert split_of["India_000001"] == split_of["India_000013"]
+    assert json.loads((ctx.out_dir / "splits" / "leakage.json").read_text())["count"] == 0
+
+    report = run_convert(ctx)
+    assert report["total"]["dropped_per_label"] == {"D43": 1}
+    assert report["total"]["background_images"] == 1
+    assert report["total"]["clipped_boxes"] == 1
+    label = mini_dataset.dataset_root / "Japan" / "train" / "labels" / "Japan_000004.txt"
+    assert label.is_file() and label.read_text(encoding="utf-8") == ""
+
+    data_yaml = yaml.safe_load((ctx.out_dir / "yolo" / "data.yaml").read_text(encoding="utf-8"))
+    assert data_yaml["names"] == {0: "D00", 1: "D10", 2: "D20", 3: "D40"}
+    listed = sum(
+        len(Path(data_yaml[s]).read_text(encoding="utf-8").splitlines())
+        for s in ("train", "val", "test")
+    )
+    active = load_manifest(ctx.out_dir / "splits")
+    assert listed == int(active["split"].isin(["train", "val", "test"]).sum())
+
+    validation = run_validate(ctx)
+    assert validation["issues"] == 0 and validation["checked_label_files"] == listed
+
+
+def test_split_is_reproducible(
+    dataset_cfg: DatasetConfig, paths_cfg: PathsConfig, tmp_path: Path
+) -> None:
+    a = _ctx(dataset_cfg, paths_cfg, tmp_path / "a")
+    b = _ctx(dataset_cfg, paths_cfg, tmp_path / "b")
+    for ctx in (a, b):
+        hashes = run_hashing(ctx)
+        run_adjacency(ctx, hashes)
+        run_split(ctx, hashes)
+    assert (a.out_dir / "splits" / "manifest.csv").read_bytes() == (
+        b.out_dir / "splits" / "manifest.csv"
+    ).read_bytes()
+
+
+def test_unknown_label_blocks_conversion(paths_cfg: PathsConfig, tmp_path: Path) -> None:
+    raw = dataset_config_dict()
+    raw["classes"]["drop_labels"] = []  # D43 is now neither kept nor dropped
+    ctx = _ctx(DatasetConfig.model_validate(raw), paths_cfg, tmp_path)
+    hashes = run_hashing(ctx)
+    run_adjacency(ctx, hashes)
+    run_split(ctx, hashes)
+    with pytest.raises(UnknownLabelError, match="D43"):
+        run_convert(ctx)
+
+
+def test_validate_detects_corrupted_label(
+    dataset_cfg: DatasetConfig, paths_cfg: PathsConfig, mini_dataset: MiniDataset, tmp_path: Path
+) -> None:
+    from roadguard.data.pipeline import LabelValidationError
+
+    ctx = _ctx(dataset_cfg, paths_cfg, tmp_path)
+    hashes = run_hashing(ctx)
+    run_adjacency(ctx, hashes)
+    run_split(ctx, hashes)
+    run_convert(ctx)
+    first = Path((ctx.out_dir / "yolo" / "train.txt").read_text(encoding="utf-8").splitlines()[0])
+    label = first.parent.parent / "labels" / (first.stem + ".txt")
+    label.write_text("9 0.5 0.5 0.1 0.1\n", encoding="utf-8")
+    with pytest.raises(LabelValidationError):
+        run_validate(ctx)
+
+
+def test_cli_audit_and_missing_dataset(
+    mini_dataset: MiniDataset, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg_path = tmp_path / "dataset.yaml"
+    cfg_path.write_text(yaml.safe_dump(dataset_config_dict()), encoding="utf-8")
+    paths_path = tmp_path / "paths.yaml"
+    paths_path.write_text(
+        "data_root: ${ROADGUARD_DATA_ROOT}\nartifact_root: art\n", encoding="utf-8"
+    )
+
+    monkeypatch.setenv("ROADGUARD_DATA_ROOT", str(mini_dataset.data_root))
+    monkeypatch.chdir(tmp_path)
+    assert cli_main(["audit", "--dataset-config", str(cfg_path), "--paths", str(paths_path)]) == 0
+    assert (tmp_path / "art" / "datasets" / "rdd2022" / "audit" / "audit.md").is_file()
+
+    monkeypatch.setenv("ROADGUARD_DATA_ROOT", str(tmp_path / "nowhere"))
+    with pytest.raises(FileNotFoundError, match="No dataset root"):
+        cli_main(["audit", "--dataset-config", str(cfg_path), "--paths", str(paths_path)])
