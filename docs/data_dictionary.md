@@ -131,5 +131,28 @@ All tables are in `reports/dataset_audit/`.
   notebook rather than repository code). It is superseded by the geometric check, because thumbnail
   correlation also measures low-frequency layout.
 
+### Committed split (`data_splits/rdd2022/`)
+
+Produced in Colab at commit `2d23218` (clean checkout, `reports/dataset_audit/env_info_02_prepare.json`),
+config fingerprint `19c82e2e…`, manifest SHA-256 `53df7d8d…` (recorded in `manifest_meta.json` and checked
+by `load_manifest`). Re-running the split in the same session reproduced the manifest byte for byte.
+
+| | Train | Val | Test |
+|---|---|---|---|
+| Images | 25,184 | 5,401 | 5,399 |
+| Images with no kept boxes | 9,872 | 2,143 | 2,121 |
+
+* Every subset is within 0.1 percentage points of 70/15/15 (`split_summary.csv`). No images are excluded.
+* `leakage.json`: 0 violations. No group, exact duplicate or verified near-duplicate pair spans splits.
+* `oversize_groups.csv`: 8 same-scene groups (1,738 images) were assigned to train: Norway 1,050,
+  Japan 348, and China_MotorBike 6 groups / 340 images (searched to pHash distance 16).
+* `cross_split_candidates.csv`: residual risk. 1,231 candidate pairs that cross splits have 10–14
+  inliers, just below the cutoff (Norway 937, India 134, Czech 103, Japan 25, China_MotorBike 16,
+  United States 16). For Norway, about 1.2 % of random pairs also reach 10 inliers, so part of that band
+  is noise. Same-scene pairs beyond the pHash ceiling are not measured, except for China_MotorBike.
+* Conversion (`reports/dataset_audit/conversion_stats.json`): kept instances D00 24,590, D10 10,567,
+  D20 10,323, D40 6,458; dropped instances are counted per label; 1 degenerate box removed; 0 boxes
+  clipped. `validation.json`: 35,984 label files, 0 issues.
+
 **Test-set rule:** once `data_splits/rdd2022/manifest.csv` is committed, the test split is frozen. It is
 not used for training, checkpoint selection, threshold tuning or any iterative decision.

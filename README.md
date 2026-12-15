@@ -2,7 +2,9 @@
 
 A research-led, end-to-end road-damage detection and monitoring platform.
 
-> **Status: Phase 1 (data pipeline) in progress.** No model has been trained and no metrics exist yet.
+> **Status: Phase 1 (data pipeline) complete on `dev`; Phase 2 (YOLO11 baseline) not started.** No model
+> has been trained and no metrics exist yet. The leakage-aware RDD2022 split is committed in
+> [`data_splits/rdd2022/`](data_splits/rdd2022/) and documented in [`docs/data_dictionary.md`](docs/data_dictionary.md).
 > See [`docs/implementation_plan.md`](docs/implementation_plan.md) for the phased plan and
 > [`docs/phase0_report.md`](docs/phase0_report.md) for the initial assessment.
 

@@ -107,6 +107,21 @@ All dataset sizes, counts and metrics below are **targets or to-be-measured valu
 
 **Phase 1 gate (CLAUDE.md):** audit report generated from real data ✔ explicit class mapping ✔ converted labels pass validation ✔ reproducible manifests ✔ no unexplained group or duplicate leakage ✔ tests pass ✔.
 
+**Phase 1 gate result (2026-12-15, evidence in `reports/dataset_audit/` and `data_splits/rdd2022/`):**
+
+| Criterion | Result |
+|---|---|
+| Audit report from real data | Passed: full decode of all 38,385 images (`audit.md`) |
+| Explicit, consistent class mapping | Passed: 4 classes kept, 8 labels dropped and counted (`conversion_stats.json`) |
+| Converted labels pass validation | Passed: 35,984 files, 0 issues (`validation.json`) |
+| Reproducible split manifests | Passed: re-run in Colab gave a byte-identical manifest (SHA-256 `53df7d8d…`) |
+| No unexplained leakage | Passed with documented residual risk: 0 violations; near-misses and ceiling limits quantified (`cross_split_candidates.csv`, data dictionary) |
+| Tests pass | Passed: 107 tests, ruff and mypy strict clean, CI green |
+
+Not yet verified: a fresh Colab session running notebooks 01 and 02 top to bottom. The audit was run
+stage by stage through the same CLI. The RDD2022 licence remains unconfirmed, so no images are
+redistributed.
+
 ---
 
 ## Phase 2 — YOLO11n baseline, MLflow, evaluation

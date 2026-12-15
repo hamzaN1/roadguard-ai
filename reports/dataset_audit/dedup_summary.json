@@ -7,14 +7,24 @@
     "0": 60,
     "10": 34941,
     "12": 104363,
+    "14": 2823,
+    "16": 5354,
     "2": 400,
     "4": 1133,
     "6": 3459,
     "8": 10804
   },
-  "near_duplicate_pairs_up_to_ceiling": 155160,
+  "near_duplicate_pairs_up_to_ceiling": 163337,
   "near_duplicate_scope": "subset",
   "phash_inspection_ceiling": 12,
+  "subset_ceilings": {
+    "China_MotorBike": 16,
+    "Czech": 12,
+    "India": 12,
+    "Japan": 12,
+    "Norway": 12,
+    "United_States": 12
+  },
   "suggested_block_size_per_subset": {
     "China_MotorBike": 1,
     "Czech": 1,

@@ -1,0 +1,9 @@
+subset,group_id,images,fraction,split
+China_MotorBike,g:China_MotorBike_000032,79,0.03995953464845726,train
+China_MotorBike,g:China_MotorBike_000012,71,0.035912999494183105,train
+China_MotorBike,g:China_MotorBike_000047,59,0.029843196762771876,train
+China_MotorBike,g:China_MotorBike_000009,47,0.023773394031360646,train
+China_MotorBike,g:China_MotorBike_000125,44,0.02225594334850784,train
+China_MotorBike,g:China_MotorBike_000135,40,0.020232675771370764,train
+Japan,g:Japan_000049,348,0.03312392918332382,train
+Norway,g:Norway_000007,1050,0.1286607033451783,train
