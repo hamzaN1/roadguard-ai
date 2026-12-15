@@ -1,0 +1,15 @@
+{
+  "candidate_pairs": 155160,
+  "largest_group_fraction": 0.1286607033451783,
+  "settings": {
+    "max_side": 640,
+    "method": "orb_homography",
+    "min_inliers": 15,
+    "n_features": 1500,
+    "near_duplicate_scope": "subset",
+    "phash_hamming_threshold": 12,
+    "ransac_reproj_px": 5.0,
+    "ratio": 0.75
+  },
+  "verified_pairs": 15074
+}

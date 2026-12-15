@@ -82,21 +82,29 @@ All tables are in `reports/dataset_audit/`.
   consecutive filename indices has the same distribution as random pairs (median 30 vs 30, p10 24 vs 24;
   `adjacency_profile.csv`). Sequence blocks would only merge unrelated images, so the block size is 1
   and there is no embargo.
-* **pHash alone is not a usable grouping rule.** The sampled check (`geometric_check.csv`, 40 pairs per
-  subset and distance plus 60 random within-subset pairs per subset) found:
+* **pHash alone is not a usable grouping rule.** The sampled check (`geometric_check_summary.csv`, 40
+  pairs per subset and distance plus 60 random within-subset pairs per subset) found:
   * Real same-scene pairs persist to large distances: 72 % of China_MotorBike pairs and 30 % of
     United_States pairs at distance 10 are geometric matches.
   * At the same distances many pHash pairs are different places with a similar layout: only 25 % of
     Czech and 38 % of Norway pairs at distance 6 match.
   * Grouping on pHash alone therefore either leaks (threshold ≤ 4) or chains whole subsets into one group
     (threshold ≥ 6 puts 10.5 % of Norway in one group; 12 puts 91 % of Czech in one).
-* **Verification threshold.** Random within-subset pairs never exceeded 9 inliers (n = 360), while
-  borderline pairs with 15–40 inliers were confirmed by eye to show the same scene (consecutive frames).
-  `min_inliers` is 15. Decoding at 1280 px instead of 640 px raised Norway match rates only modestly
-  (62 → 70 % at distance 4) but produced a 26-inlier random-pair false match, so 640 px is used.
-* **Known limit.** Candidates stop at distance 12, the inspection ceiling, so same-scene pairs with a
-  larger pHash distance are not grouped. The residual cross-split same-scene rate is measured after the
-  split and reported in `reports/dataset_audit/`.
+* **Verification threshold.** Borderline pairs with 15–40 inliers were confirmed by eye to show the
+  same scene (consecutive frames). Random within-subset pairs (`random_baseline_summary.csv`, 1,000 per
+  subset): Czech never reached 15 inliers (max 11); Norway reached 15 once (0.1 %, max 18) and 10 in
+  1.2 % of pairs. `min_inliers` is 15. Decoding at 1280 px instead of 640 px raised Norway match rates
+  only modestly (62 → 70 % at distance 4) but produced more random-pair false matches, so 640 px is used.
+* **Verified grouping** (`verification/`): 15,074 of 155,160 candidate pairs are verified. Largest
+  group per subset: Czech 0.8 %, India 0.5 %, United States 0.15 %, but China_MotorBike 3.9 % (three
+  groups above 2 %, 191 images), Japan 3.3 % (348 images) and Norway 12.9 % (1,050 images). These are
+  same-scene clusters, not static overlays: their inliers move between images (median 9–64 px).
+  Japan's and China_MotorBike's survive a 50-inlier cutoff. Norway's is a chain of weaker links
+  (15–29 inliers) consistent with overlapping frames of one continuous drive.
+* **Known limits.** Candidates stop at distance 12, the inspection ceiling, so same-scene pairs with a
+  larger pHash distance are not grouped; at distance 12, 53 % of China_MotorBike candidates still verify.
+  Candidates just below the cutoff (10–14 inliers) that end up in different splits are counted in
+  `splits/cross_split_candidates.csv`. For Norway, part of that band is random-level noise (see above).
 * `ncc_validation_summary.csv` is an exploratory first check (thumbnail correlation, written in the
   notebook rather than repository code). It is superseded by the geometric check, because thumbnail
   correlation also measures low-frequency layout.

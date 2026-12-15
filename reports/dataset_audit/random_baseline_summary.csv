@@ -1,0 +1,3 @@
+subset,pairs,median,p99,max,ge_10,ge_12,ge_15
+Czech,1000,4.0,6.0,11,1,0,0
+Norway,1000,4.0,10.0,18,12,6,1
