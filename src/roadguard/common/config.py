@@ -1,0 +1,229 @@
+"""Typed, validated configuration loading.
+
+Configuration lives in YAML files under ``configs/``. Paths may reference environment
+variables using ``${NAME}`` or ``${NAME:-default}`` so that the same code runs locally and
+on Google Colab without hardcoded, developer-specific absolute paths.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+SplitName = Literal["train", "val", "test"]
+SPLIT_NAMES: tuple[SplitName, ...] = ("train", "val", "test")
+
+_ENV_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+
+
+class ConfigError(ValueError):
+    """Raised when a configuration file is missing, malformed or invalid."""
+
+
+def expand_env(value: str, env: Mapping[str, str] | None = None) -> str:
+    """Expand ``${NAME}`` / ``${NAME:-default}`` references in ``value``.
+
+    An unset (or empty) variable without a default raises :class:`ConfigError` so that
+    missing configuration fails loudly at startup rather than producing a wrong path.
+    """
+    environ = os.environ if env is None else env
+
+    def _replace(match: re.Match[str]) -> str:
+        name, default = match.group(1), match.group(2)
+        current = environ.get(name)
+        if current:
+            return current
+        if default is not None:
+            return default
+        raise ConfigError(f"Environment variable {name!r} is required but not set")
+
+    return _ENV_PATTERN.sub(_replace, value)
+
+
+def _expand_tree(obj: Any, env: Mapping[str, str] | None) -> Any:
+    if isinstance(obj, str):
+        return expand_env(obj, env)
+    if isinstance(obj, dict):
+        return {key: _expand_tree(val, env) for key, val in obj.items()}
+    if isinstance(obj, list):
+        return [_expand_tree(val, env) for val in obj]
+    return obj
+
+
+def load_yaml(path: str | Path) -> dict[str, Any]:
+    """Load a YAML mapping, raising :class:`ConfigError` on any problem."""
+    p = Path(path)
+    if not p.is_file():
+        raise ConfigError(f"Config file not found: {p}")
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Invalid YAML in {p}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"Config file {p} must contain a mapping at the top level")
+    return data
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class SourceConfig(_Strict):
+    """Provenance of the raw dataset archive."""
+
+    doi: str
+    figshare_article_id: int
+    archive_url: str
+    archive_name: str
+    archive_md5: str = Field(pattern=r"^[0-9a-f]{32}$")
+    archive_size_bytes: int = Field(gt=0)
+    file_list_url: str
+    file_list_md5: str = Field(pattern=r"^[0-9a-f]{32}$")
+    license: str | None = None
+
+
+class LayoutConfig(_Strict):
+    """Directory layout of each subset inside the extracted archive."""
+
+    root_dirname: str
+    images_subdir: str
+    annotations_subdir: str
+    labels_subdir: str
+    image_extension: str = ".jpg"
+
+
+class SubsetConfig(_Strict):
+    include: tuple[str, ...]
+    exclude: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _check(self) -> SubsetConfig:
+        if not self.include:
+            raise ValueError("subsets.include must list at least one subset")
+        overlap = set(self.include) & set(self.exclude)
+        if overlap:
+            raise ValueError(f"subsets listed in both include and exclude: {sorted(overlap)}")
+        return self
+
+
+class ClassConfig(_Strict):
+    names: dict[int, str]
+    descriptions: dict[str, str] = Field(default_factory=dict)
+    drop_labels: tuple[str, ...] = ()
+    unknown_label_policy: Literal["error", "drop"] = "error"
+
+    @field_validator("names")
+    @classmethod
+    def _contiguous(cls, names: dict[int, str]) -> dict[int, str]:
+        if sorted(names) != list(range(len(names))):
+            raise ValueError("class ids must be contiguous integers starting at 0")
+        if len(set(names.values())) != len(names):
+            raise ValueError("class names must be unique")
+        return names
+
+    @model_validator(mode="after")
+    def _no_overlap(self) -> ClassConfig:
+        overlap = set(self.names.values()) & set(self.drop_labels)
+        if overlap:
+            raise ValueError(f"labels both kept and dropped: {sorted(overlap)}")
+        return self
+
+    @property
+    def name_to_id(self) -> dict[str, int]:
+        return {name: idx for idx, name in self.names.items()}
+
+    @property
+    def num_classes(self) -> int:
+        return len(self.names)
+
+
+class BackgroundConfig(_Strict):
+    keep: bool = True
+    max_fraction: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class SplitConfig(_Strict):
+    seed: int
+    ratios: dict[SplitName, float]
+    sequence_block_size: int = Field(ge=1)
+    sequence_embargo: int = Field(default=2, ge=0)
+    phash_hamming_threshold: int = Field(ge=0, le=64)
+    near_duplicate_scope: Literal["subset", "global"] = "subset"
+
+    @field_validator("ratios")
+    @classmethod
+    def _ratios(cls, ratios: dict[SplitName, float]) -> dict[SplitName, float]:
+        if set(ratios) != set(SPLIT_NAMES):
+            raise ValueError(f"split ratios must define exactly {SPLIT_NAMES}")
+        if any(r <= 0 for r in ratios.values()):
+            raise ValueError("split ratios must be positive")
+        if abs(sum(ratios.values()) - 1.0) > 1e-6:
+            raise ValueError("split ratios must sum to 1.0")
+        return ratios
+
+
+class DatasetConfig(_Strict):
+    name: str
+    source: SourceConfig
+    layout: LayoutConfig
+    subsets: SubsetConfig
+    classes: ClassConfig
+    background: BackgroundConfig = BackgroundConfig()
+    split: SplitConfig
+
+    def fingerprint(self) -> str:
+        """Stable SHA-256 of the semantic configuration (for run lineage)."""
+        payload = json.dumps(self.model_dump(mode="json"), sort_keys=True)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+class PathsConfig(_Strict):
+    """Where data and artifacts live on the current machine."""
+
+    data_root: Path
+    artifact_root: Path
+
+    def dataset_dir(self, layout: LayoutConfig) -> Path:
+        return self.data_root / layout.root_dirname
+
+
+def _validate(model: type[_Strict], data: dict[str, Any], source: Path) -> Any:
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        raise ConfigError(f"Invalid configuration in {source}:\n{exc}") from exc
+
+
+def load_dataset_config(path: str | Path) -> DatasetConfig:
+    p = Path(path)
+    cfg: DatasetConfig = _validate(DatasetConfig, load_yaml(p), p)
+    return cfg
+
+
+def load_paths_config(
+    path: str | Path,
+    env: Mapping[str, str] | None = None,
+    base_dir: str | Path | None = None,
+) -> PathsConfig:
+    """Load a paths file, expanding environment variables.
+
+    Relative paths are resolved against ``base_dir`` (default: the current working
+    directory), so commands should be run from the repository root.
+    """
+    p = Path(path)
+    raw = _expand_tree(load_yaml(p), env)
+    base = Path(base_dir) if base_dir is not None else Path.cwd()
+    for key in ("data_root", "artifact_root"):
+        if key in raw and isinstance(raw[key], str):
+            candidate = Path(raw[key])
+            raw[key] = candidate if candidate.is_absolute() else (base / candidate).resolve()
+    cfg: PathsConfig = _validate(PathsConfig, raw, p)
+    return cfg

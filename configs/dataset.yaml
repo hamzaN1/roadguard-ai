@@ -1,0 +1,57 @@
+# RDD2022 dataset configuration.
+# Values marked PROVISIONAL must be confirmed from the Phase 1 audit on the real data
+# before the split manifests are frozen. See docs/data_dictionary.md.
+
+name: rdd2022
+
+source:
+  doi: "10.6084/m9.figshare.21431547.v1"
+  figshare_article_id: 21431547
+  archive_url: "https://ndownloader.figshare.com/files/38030910"
+  archive_name: "RDD2022_released_through_CRDDC2022.zip"
+  archive_md5: "b62bd51d2ffcfaa76c60f234f0cc2bb3"   # published by figshare
+  archive_size_bytes: 13264172619                     # published by figshare
+  file_list_url: "https://ndownloader.figshare.com/files/38030826"
+  file_list_md5: "08993a6e2bca4a841c2f37b526e52d96"
+  license: null   # NOT stated on the figshare record; do not redistribute imagery
+
+layout:
+  root_dirname: "RDD2022"   # PROVISIONAL: top-level folder after extraction (auto-detected if absent)
+  images_subdir: "train/images"
+  annotations_subdir: "train/annotations/xmls"
+  labels_subdir: "train/labels"   # YOLO labels are written here (Ultralytics images->labels convention)
+  image_extension: ".jpg"
+
+subsets:
+  # Vehicle/motorbike-mounted imagery only for the baseline (decision D6).
+  include: [Japan, India, Czech, Norway, United_States, China_MotorBike]
+  # Aerial imagery: different viewpoint from the dash-cam deployment domain.
+  exclude: [China_Drone]
+
+classes:
+  names:
+    0: D00
+    1: D10
+    2: D20
+    3: D40
+  descriptions:
+    D00: longitudinal crack
+    D10: transverse crack
+    D20: alligator crack
+    D40: pothole
+  # PROVISIONAL: populated from the audited label set. Any label not kept and not listed
+  # here causes conversion to fail (unknown_label_policy: error).
+  drop_labels: []
+  unknown_label_policy: error
+
+background:
+  keep: true          # images with no retained boxes are kept as negatives
+  max_fraction: null  # optional cap on background images in train (null = no cap)
+
+split:
+  seed: 20221029
+  ratios: {train: 0.70, val: 0.15, test: 0.15}
+  sequence_block_size: 25        # PROVISIONAL: set from the adjacency-similarity analysis
+  sequence_embargo: 2            # PROVISIONAL: train images within this many indices of val/test are excluded
+  phash_hamming_threshold: 6     # PROVISIONAL: set from inspected near-duplicate pairs
+  near_duplicate_scope: subset

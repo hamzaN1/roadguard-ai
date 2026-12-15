@@ -1,0 +1,4 @@
+# Local development paths. Relative paths resolve against the current working directory
+# (run commands from the repository root). Override with environment variables.
+data_root: ${ROADGUARD_DATA_ROOT:-data}
+artifact_root: ${ROADGUARD_ARTIFACT_ROOT:-artifacts}

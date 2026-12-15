@@ -1,0 +1,5 @@
+# Google Colab paths.
+# data_root: fast, ephemeral VM disk; the archive is downloaded and extracted here each session.
+# artifact_root: persistent Google Drive folder for reports, manifests, labels, checkpoints, MLflow.
+data_root: ${ROADGUARD_DATA_ROOT:-/content/data}
+artifact_root: ${ROADGUARD_ARTIFACT_ROOT:-/content/drive/MyDrive/RoadGuard}

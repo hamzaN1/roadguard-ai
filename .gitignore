@@ -23,8 +23,8 @@ htmlcov/
 *.key
 
 # --- Data (never commit datasets or raw images) ---
-data/
-datasets/
+/data/
+/datasets/
 *.zip
 *.tar
 *.tar.gz
@@ -38,7 +38,7 @@ datasets/
 !docs/figures/**
 
 # --- Model weights and training outputs ---
-artifacts/
+/artifacts/
 runs/
 *.pt
 *.pth

@@ -1,0 +1,7 @@
+# Constraints for Google Colab (pip install -e . -c requirements-colab.txt).
+# Pins only packages our code depends on that Colab does not manage; Colab's preinstalled
+# torch/CUDA/numpy/pandas/opencv are left untouched and recorded per run by `roadguard env-info`.
+# Versions match requirements-lock.txt.
+imagehash==5.0.3
+ultralytics==8.4.239
+mlflow==3.18.1
