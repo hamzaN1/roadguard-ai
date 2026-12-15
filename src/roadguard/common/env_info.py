@@ -6,7 +6,7 @@ import json
 import platform
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -88,7 +88,7 @@ def collect_env_info(
     """Return a JSON-serialisable description of the runtime environment."""
     repo = Path(repo_dir) if repo_dir is not None else Path.cwd()
     info: dict[str, Any] = {
-        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "captured_at": datetime.now(UTC).isoformat(),
         "python": sys.version.split()[0],
         "platform": platform.platform(),
         "machine": platform.machine(),

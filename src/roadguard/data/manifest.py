@@ -8,7 +8,7 @@ Git; machine-specific image-path lists are generated from them at training time.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +33,7 @@ def write_manifest(manifest: pd.DataFrame, out_dir: Path, meta: dict[str, Any]) 
     counts = ordered.groupby("split").size().to_dict()
     sidecar = {
         **meta,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "rows": len(ordered),
         "split_counts": {str(k): int(v) for k, v in sorted(counts.items())},
         "csv_sha256": sha256_file(csv_path),

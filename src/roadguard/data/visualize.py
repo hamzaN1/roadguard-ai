@@ -23,7 +23,7 @@ _PALETTE = [(56, 56, 255), (151, 157, 255), (31, 112, 255), (29, 178, 255), (49,
 def draw_boxes(
     image: NDArray[Any], boxes: pd.DataFrame, label_colors: dict[str, int]
 ) -> NDArray[Any]:
-    canvas = image.copy()
+    canvas: NDArray[Any] = np.array(image, copy=True)
     labels = boxes["label"].astype(str).tolist()
     coords = boxes[["xmin", "ymin", "xmax", "ymax"]].to_numpy(dtype=float).astype(int)
     for label, (x0, y0, x1, y1) in zip(labels, coords.tolist(), strict=True):

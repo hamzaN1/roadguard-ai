@@ -31,7 +31,7 @@ Datasets, images, model weights, MLflow stores and `.env` files are **never** co
 ## Local setup (development / CPU)
 
 ```bash
-py -3.10 -m venv .venv            # Windows; use python3 -m venv .venv elsewhere
+py -3.13 -m venv .venv            # Windows; use python3.13 -m venv .venv elsewhere
 .venv/Scripts/activate            # Windows; source .venv/bin/activate elsewhere
 pip install -r requirements-lock.txt
 pip install -e . --no-deps
