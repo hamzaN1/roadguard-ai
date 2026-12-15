@@ -77,7 +77,11 @@ def cmd_filelist_summary(args: argparse.Namespace) -> int:
 
 
 def cmd_download(args: argparse.Namespace) -> int:
-    from roadguard.data.acquire import download_file, safe_extract_zip
+    from roadguard.data.acquire import (
+        download_file,
+        extract_nested_archive,
+        skip_unlabelled_test,
+    )
 
     ctx = _context(args)
     src = ctx.cfg.source
@@ -91,8 +95,9 @@ def cmd_download(args: argparse.Namespace) -> int:
     )
     print(f"verified {archive}")
     if args.extract:
-        safe_extract_zip(archive, ctx.paths.data_root)
-        print(f"extracted to {ctx.paths.data_root}; dataset root: {ctx.dataset_root}")
+        keep = (lambda _name: True) if args.include_test else skip_unlabelled_test
+        files = extract_nested_archive(archive, ctx.paths.data_root, keep)
+        print(f"extracted {len(files)} files; dataset root: {ctx.dataset_root}")
     return 0
 
 
@@ -120,7 +125,7 @@ def cmd_split(args: argparse.Namespace) -> int:
 
     ctx = _context(args)
     manifest = run_split(ctx, load_hashes(ctx))
-    print(df_to_markdown(split_summary(manifest)))
+    print(df_to_markdown(split_summary(manifest, ctx.cfg.split.ratios)))
     return 0
 
 
@@ -157,6 +162,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(p)
     p.add_argument("--archive-dir", type=Path, default=None)
     p.add_argument("--extract", action="store_true")
+    p.add_argument(
+        "--include-test",
+        action="store_true",
+        help="Also extract the official (unlabelled) test images; skipped by default",
+    )
     p.set_defaults(func=cmd_download)
 
     p = sub.add_parser("audit", help="Audit images and annotations")

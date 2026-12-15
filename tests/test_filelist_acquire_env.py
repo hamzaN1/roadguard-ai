@@ -9,7 +9,14 @@ from pathlib import Path
 import pytest
 
 from roadguard.common.env_info import collect_env_info
-from roadguard.data.acquire import IntegrityError, download_file, safe_extract_zip, verify_file
+from roadguard.data.acquire import (
+    IntegrityError,
+    download_file,
+    extract_nested_archive,
+    safe_extract_zip,
+    skip_unlabelled_test,
+    verify_file,
+)
 from roadguard.data.filelist import parse_file_list, summarize_file_list
 from tests.conftest import REPO_ROOT
 
@@ -162,3 +169,84 @@ def test_gitignore_blocks_data_and_secrets() -> None:
         timeout=10,
     )
     assert kept.stdout.strip() == ""
+
+
+def _inner_zip(members: dict[str, bytes], compression: int) -> bytes:
+    import io
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=compression) as zf:
+        for name, data in members.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def _rdd_like_archive(path: Path, inner_compression: int = zipfile.ZIP_STORED) -> None:
+    """Mimic the verified RDD2022 layout: RDD2022/<Subset>.zip (stored) -> <Subset>/..."""
+    japan = _inner_zip(
+        {
+            "Japan/train/images/Japan_000000.jpg": b"img0",
+            "Japan/train/annotations/xmls/Japan_000000.xml": b"<annotation/>",
+            "Japan/test/images/Japan_000001.jpg": b"test-img",
+        },
+        zipfile.ZIP_DEFLATED,
+    )
+    norway = _inner_zip(
+        {"Norway/train/images/Norway_000000.jpg": b"n" * 5000}, zipfile.ZIP_DEFLATED
+    )
+    with zipfile.ZipFile(path, "w") as outer:
+        outer.writestr(zipfile.ZipInfo("RDD2022/Japan.zip"), japan, compress_type=inner_compression)
+        outer.writestr(
+            zipfile.ZipInfo("RDD2022/Norway.zip"), norway, compress_type=inner_compression
+        )
+        outer.writestr("RDD2022/README.txt", b"readme")
+
+
+@pytest.mark.parametrize("inner_compression", [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED])
+def test_extract_nested_archive_layout(tmp_path: Path, inner_compression: int) -> None:
+    archive = tmp_path / "rdd.zip"
+    _rdd_like_archive(archive, inner_compression)
+    dest = tmp_path / "data"
+    files = extract_nested_archive(archive, dest)
+    root = dest / "RDD2022"
+    assert (root / "Japan/train/images/Japan_000000.jpg").read_bytes() == b"img0"
+    assert (root / "Japan/train/annotations/xmls/Japan_000000.xml").is_file()
+    assert (root / "Norway/train/images/Norway_000000.jpg").read_bytes() == b"n" * 5000
+    assert (root / "Japan/test/images/Japan_000001.jpg").is_file()
+    assert (root / "README.txt").is_file()
+    assert not (root / "Japan.zip").exists()  # inner zips are not left on disk
+    assert len(files) == 5
+
+
+def test_extract_nested_archive_skips_unlabelled_test(tmp_path: Path) -> None:
+    archive = tmp_path / "rdd.zip"
+    _rdd_like_archive(archive)
+    extract_nested_archive(archive, tmp_path / "data", skip_unlabelled_test)
+    root = tmp_path / "data" / "RDD2022"
+    assert (root / "Japan/train/images/Japan_000000.jpg").is_file()
+    assert not (root / "Japan/test").exists()
+
+
+def test_extract_nested_archive_rejects_slip_in_inner_zip(tmp_path: Path) -> None:
+    evil_inner = _inner_zip({"../../../escape.txt": b"bad"}, zipfile.ZIP_DEFLATED)
+    archive = tmp_path / "evil.zip"
+    with zipfile.ZipFile(archive, "w") as outer:
+        outer.writestr(zipfile.ZipInfo("RDD2022/Evil.zip"), evil_inner)
+    with pytest.raises(IntegrityError, match="Unsafe path"):
+        extract_nested_archive(archive, tmp_path / "data")
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_extracted_layout_is_discoverable(tmp_path: Path) -> None:
+    """The extracted tree must be found by the same discovery code the pipeline uses."""
+    from roadguard.common.config import load_dataset_config
+    from roadguard.data.records import discover_records, find_dataset_root
+
+    archive = tmp_path / "rdd.zip"
+    _rdd_like_archive(archive)
+    extract_nested_archive(archive, tmp_path / "data", skip_unlabelled_test)
+    cfg = load_dataset_config(REPO_ROOT / "configs" / "dataset.yaml")
+    root = find_dataset_root(tmp_path / "data", cfg.layout, ["Japan", "Norway"])
+    found = discover_records(root, ["Japan", "Norway"], cfg.layout)
+    assert sorted(r.image_id for r in found.records) == ["Japan_000000", "Norway_000000"]
+    assert found.records[0].xml_path is not None

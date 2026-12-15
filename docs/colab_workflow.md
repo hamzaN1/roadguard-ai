@@ -22,7 +22,9 @@ The archive is downloaded again each session and verified (size + md5) before us
 4. Run the bootstrap cell. It mounts Drive, clones the repo, installs pinned dependencies
    (`requirements-colab.txt`) on top of Colab's preinstalled CUDA PyTorch, and prints the commit SHA.
 5. Run `roadguard env-info` and keep the JSON with the run's outputs.
-6. Run `roadguard download --paths configs/paths/colab.yaml --extract`.
+6. Run `roadguard download --paths configs/paths/colab.yaml --extract`. The per-subset inner zips are
+   extracted in place (no temporary copies). The unlabelled official `test/` images are skipped unless
+   `--include-test` is given. Peak VM disk use is about 25 GB (13.3 GB archive + extracted training images).
 
 ## Dependency strategy on Colab
 
