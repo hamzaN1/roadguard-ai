@@ -163,6 +163,28 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_train(args: argparse.Namespace) -> int:
+    from roadguard.models.config import load_train_config
+    from roadguard.models.train import TrainSetupError, prepare_run, run_training
+
+    cfg = load_train_config(args.config)
+    try:
+        plan = prepare_run(
+            cfg, load_paths_config(args.paths), repo_root=Path.cwd(), resume=args.resume
+        )
+        print(f"Run directory: {plan.run_dir}")
+        if args.prepare_only:
+            print(json.dumps(plan.meta["images_used"], indent=2))
+            return 0
+        meta = run_training(plan)
+    except TrainSetupError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    keys = ("status", "epochs_completed", "seconds_per_epoch_median", "wall_seconds")
+    print(json.dumps({k: meta.get(k) for k in keys}, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="roadguard", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -226,6 +248,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("validate", help="Validate converted YOLO labels")
     _add_common(p)
     p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("train", help="Train a YOLO model on the committed split (train/val only)")
+    p.add_argument("--config", default="configs/baseline.yaml", type=Path)
+    p.add_argument("--paths", default="configs/paths/local.yaml", type=Path)
+    p.add_argument("--resume", action="store_true", help="Resume <run>/weights/last.pt")
+    p.add_argument(
+        "--prepare-only", action="store_true", help="Check the split and write lists; no training"
+    )
+    p.set_defaults(func=cmd_train)
     return parser
 
 

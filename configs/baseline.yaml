@@ -1,0 +1,46 @@
+# YOLO11n baseline on the committed RDD2022 split (Phase 2).
+# Model selection uses val only; the test split is not in the training data.yaml.
+name: yolo11n_baseline
+model: yolo11n.pt            # COCO-pretrained (Ultralytics, AGPL-3.0)
+dataset_config: configs/dataset.yaml
+manifest_dir: data_splits/rdd2022
+expected_manifest_sha256: 27cd203fcbf93f0a6a81a5747606597137330d04aa418fcfe61a336e4e6cc91f
+
+train:
+  imgsz: 640
+  epochs: 100                # provisional: set from the measured seconds/epoch of the smoke run
+  batch: 16
+  patience: 20               # early stop after 20 epochs without val fitness improvement
+  seed: 20221029
+  deterministic: true
+  workers: 4
+  optimizer: auto
+  lr0: 0.01
+  cos_lr: false
+  amp: true
+  device: "0"
+  plots: true
+  cache: false
+
+augment:                     # Ultralytics 8.4 defaults, listed so the run is self-describing
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0                # road images have a fixed up direction
+  fliplr: 0.5
+  mosaic: 1.0
+  mixup: 0.0
+  copy_paste: 0.0
+  close_mosaic: 10
+
+subset:
+  train_fraction: 1.0
+  val_max_images: null
+
+tracking:
+  mlflow: false              # P2.3 adds configured MLflow tracking

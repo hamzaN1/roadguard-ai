@@ -1,0 +1,11 @@
+# Short GPU smoke run: proves the pipeline on Colab and measures seconds/epoch.
+# Same settings as the baseline except the run name, epochs and a seeded image subset.
+extends: baseline.yaml
+name: yolo11n_smoke
+train:
+  epochs: 3
+  patience: 0
+  plots: false
+subset:
+  train_fraction: 0.1        # about 2,500 train images
+  val_max_images: 500
