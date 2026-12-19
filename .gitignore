@@ -62,3 +62,8 @@ reports/**/samples/
 Thumbs.db
 .idea/
 .vscode/
+
+# --- App stack ---
+node_modules/
+app/frontend/dist/
+/uploads/
