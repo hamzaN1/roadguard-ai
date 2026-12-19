@@ -1,0 +1,88 @@
+# RoadGuard AI application stack: PostGIS, a one-shot migration, the API and the dashboard.
+# Training is not part of this stack (it runs in Colab; see docs/colab_workflow.md).
+#   cp .env.example .env   # then set POSTGRES_PASSWORD
+#   docker compose up --build -d
+# Data lives in the named volumes db-data and uploads. `docker compose down` keeps them;
+# never add -v unless you intend to delete the database and uploaded images.
+name: roadguard
+
+x-api-env: &api-env
+  ROADGUARD_ENVIRONMENT: ${ROADGUARD_ENVIRONMENT:-development}
+  ROADGUARD_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-roadguard}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-roadguard}
+  ROADGUARD_API_KEY: ${ROADGUARD_API_KEY:-}
+  ROADGUARD_MODEL_PATH: ${ROADGUARD_MODEL_PATH:-}
+  ROADGUARD_MODEL_NAME: ${ROADGUARD_MODEL_NAME:-unconfigured}
+  ROADGUARD_MODEL_CONF: ${ROADGUARD_MODEL_CONF:-0.25}
+  ROADGUARD_MODEL_IMGSZ: ${ROADGUARD_MODEL_IMGSZ:-640}
+  ROADGUARD_EVALUATION_SUMMARY_PATH: ${ROADGUARD_EVALUATION_SUMMARY_PATH:-}
+  ROADGUARD_MAX_UPLOAD_MB: ${ROADGUARD_MAX_UPLOAD_MB:-15}
+  ROADGUARD_LOG_LEVEL: ${ROADGUARD_LOG_LEVEL:-INFO}
+
+x-api-build: &api-build
+  context: ./app/backend
+  args:
+    INSTALL_INFERENCE: ${INSTALL_INFERENCE:-false}
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-roadguard}
+      POSTGRES_USER: ${POSTGRES_USER:-roadguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+
+  migrate:
+    image: roadguard-api:local
+    build: *api-build
+    command: ["alembic", "upgrade", "head"]
+    environment: *api-env
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: roadguard-api:local
+    build: *api-build
+    environment: *api-env
+    volumes:
+      - uploads:/data/uploads
+      - ${MODEL_DIR:-./artifacts/models}:/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2g }
+
+  frontend:
+    build: ./app/frontend
+    image: roadguard-dashboard:local
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+volumes:
+  db-data:
+  uploads:

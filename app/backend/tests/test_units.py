@@ -26,6 +26,12 @@ def test_settings_validation() -> None:
     with pytest.raises(ValidationError, match="API_KEY"):
         Settings(database_url=URL, environment="production")
     Settings(database_url=URL, environment="production", api_key="k")
+    # Compose passes unset optional variables as "": they must mean "not configured".
+    blank = Settings(database_url=URL, model_path="", evaluation_summary_path=" ", api_key="")  # type: ignore[arg-type]
+    assert blank.model_path is None and blank.evaluation_summary_path is None
+    assert blank.api_key is None
+    with pytest.raises(ValidationError, match="API_KEY"):
+        Settings(database_url=URL, environment="production", api_key="")
 
 
 def test_validate_image_formats_and_limits() -> None:

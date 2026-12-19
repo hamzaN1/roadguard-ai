@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     @classmethod
     def _split_lists(cls, data: object) -> object:
         if isinstance(data, dict):
+            # Docker Compose passes unset optional variables as empty strings: treat them as unset.
+            for key in ("model_path", "evaluation_summary_path", "api_key"):
+                value = data.get(key)
+                if isinstance(value, str) and not value.strip():
+                    data[key] = None
             for key in ("class_names", "cors_origins"):
                 value = data.get(key)
                 if isinstance(value, str):
