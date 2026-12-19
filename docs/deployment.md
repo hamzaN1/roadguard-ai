@@ -22,6 +22,9 @@ you enable inference (`INSTALL_INFERENCE=true`), since PyTorch on CPU needs more
 
 ## Clean-clone walkthrough
 
+So far this has been run on the development machine (with cached base images), not on a
+fresh machine.
+
 Prerequisites: Git, and Docker with Compose v2 (`docker compose version`).
 
 ```bash
@@ -99,8 +102,10 @@ Secrets live in `.env`, which is git-ignored. `.env.example` holds safe placehol
 
 ## Backup and restore
 
-Both procedures below were tested against this stack: dump, restore into a scratch
-database, then check the row counts, SRID 4326 and the Alembic revision.
+Tested against this stack (December 2026): the database dump, the restore into a scratch
+database (row counts, SRID 4326 and Alembic revision preserved), and the uploads archive.
+The two **in-place** restores (`--clean` over the live database, and extracting the uploads
+archive) are written but have not been run. Rehearse them on a copy before relying on them.
 
 **Database**
 
@@ -199,6 +204,10 @@ in SQL, because no trained model exists yet:
    accuracy; outside the bbox returns nothing.
 7. Review `reclassify → D20` → 201. The overview moves it from unreviewed to confirmed.
 8. `pg_dump` → `pg_restore` into a scratch database preserves the data.
+
+The UI itself was checked through these API calls via nginx plus the frontend component
+tests. It has not been clicked through in a browser. The smoke-test rows were deleted
+afterwards.
 
 The automated version of the inference-to-review workflow, with a fake detector, is in
 `app/backend/tests/test_api.py`. It runs in CI against a disposable PostGIS database.
