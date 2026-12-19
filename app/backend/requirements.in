@@ -1,0 +1,12 @@
+# Top-level runtime dependencies (pinned). Regenerate requirements.lock with
+# docs/deployment.md "Upgrading dependencies".
+fastapi==0.168.1
+uvicorn[standard]==0.57.0
+sqlalchemy==2.1.10
+geoalchemy2==0.21.0
+alembic==1.20.1
+psycopg[binary]==3.3.10
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-multipart==0.0.34
+pillow==13.0.0
