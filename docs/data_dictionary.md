@@ -72,8 +72,10 @@ There is no route or survey metadata, so groups are built from image content. A 
 between splits:
 
 1. **Exact duplicates:** identical SHA-256.
-2. **Verified near duplicates:** pairs with pHash Hamming distance ≤ `phash_hamming_threshold` are
-   *candidates*. A candidate becomes a grouping edge only if it passes a geometric check: ORB features
+2. **Verified near duplicates:** two sources propose *candidate* pairs within a subset: pHash Hamming
+   distance ≤ `phash_hamming_threshold` (China_MotorBike ≤ 16), and the k = 10 nearest neighbours in an
+   ImageNet ResNet18 embedding (`split.embedding_candidates`), which finds same-place pairs whose
+   framing or lighting gives a large pHash distance. A candidate becomes a grouping edge only if it passes a geometric check: ORB features
    (each image downscaled to ≤ `max_side` px), a Lowe ratio test, and at least `min_inliers` RANSAC
    homography inliers (`split.near_duplicate_verification`).
 3. **Sequence block** `floor(filename_index / sequence_block_size)` and the **embargo** are supported, but
@@ -140,28 +142,60 @@ All tables are in `reports/dataset_audit/`.
   (possibly repeated surveys), which content-based grouping with pHash candidates cannot fully catch. The
   rates rest on few events and have wide uncertainty.
 
+* **Embedding candidates (run of 2026-12-19).** This addresses the gap above. ResNet18 k = 10 neighbours
+  added 284,354 within-subset candidate pairs (`verification_embed/embedding_meta.json`). Together with
+  the pHash candidates, 428,501 pairs were checked and 48,384 verified (pHash only 4,476, embedding only
+  31,580, both 12,328; `verification_embed/verification_by_source.csv`). This is about three times the
+  16,804 edges of the pHash-only run, so many more same-place pairs are now grouped.
+
 ### Committed split (`data_splits/rdd2022/`)
 
-Produced in Colab at commit `2d23218` (clean checkout, `reports/dataset_audit/env_info_02_prepare.json`),
-config fingerprint `19c82e2e…`, manifest SHA-256 `53df7d8d…` (recorded in `manifest_meta.json` and checked
-by `load_manifest`). Re-running the split in the same session reproduced the manifest byte for byte.
+Hashing, embedding and verification ran in Colab at commit `d4da25b` (clean checkout,
+`reports/dataset_audit/env_info_02_prepare_b.json`; CPU torch 2.14.1, OpenCV 5.1.0). The split, conversion
+and validation stages ran at `9262f7b`, which differs only in `max_group_fraction` (0.06). Config
+fingerprint `d8840b64…`, seed 20221029, manifest SHA-256 `27cd203f…` (recorded in `manifest_meta.json` and
+checked by `load_manifest`).
+
+**Reproducibility.** `split_edges.csv` holds the 48,384 verified grouping edges. From it and the manifest's
+`image_id`/`subset`/`sequence_index`/`sha256` columns, `tests/test_committed_split.py` rebuilds the manifest
+on a local machine and gets the same SHA-256. The upstream stages (pHash, CNN embedding, ORB matching) were
+not re-run elsewhere and may vary with the torch/OpenCV/libjpeg build. Their inputs are on Drive.
 
 | | Train | Val | Test |
 |---|---|---|---|
-| Images | 25,184 | 5,401 | 5,399 |
-| Images with no kept boxes | 9,872 | 2,143 | 2,121 |
+| Images | 25,155 | 5,429 | 5,400 |
 
-* Every subset is within 0.1 percentage points of 70/15/15 (`split_summary.csv`). No images are excluded.
-* `leakage.json`: 0 violations. No group, exact duplicate or verified near-duplicate pair spans splits.
-* `oversize_groups.csv`: 8 same-scene groups (1,738 images) were assigned to train: Norway 1,050,
-  Japan 348, and China_MotorBike 6 groups / 340 images (searched to pHash distance 16).
-* `cross_split_candidates.csv`: residual risk. 1,231 candidate pairs that cross splits have 10–14
-  inliers, just below the cutoff (Norway 937, India 134, Czech 103, Japan 25, China_MotorBike 16,
-  United States 16). For Norway, about 1.2 % of random pairs also reach 10 inliers, so part of that band
-  is noise. Same-scene pairs beyond the pHash ceiling are not measured, except for China_MotorBike.
-* Conversion (`reports/dataset_audit/conversion_stats.json`): kept instances D00 24,590, D10 10,567,
-  D20 10,323, D40 6,458; dropped instances are counted per label; 1 degenerate box removed; 0 boxes
-  clipped. `validation.json`: 35,984 label files, 0 issues.
+* Every subset is within 1.4 percentage points of 70/15/15. China_MotorBike is the furthest off
+  (68.9/16.3/14.7) because its groups are large; every other subset is within 0.2 points
+  (`split_summary.csv`). No images are excluded.
+* `leakage.json`: 0 violations. No group, exact duplicate or verified edge spans splits.
+* `oversize_groups.csv`: one group is above 6 % of its subset: Norway `g:Norway_000007`, 2,093 images
+  (25.6 % of Norway), assigned to train. Every other subset's largest group is 1.1–5.8 % (China_MotorBike
+  5.8 %, Japan 5.7 %, India 2.9 %, Czech 1.6 %, United States 1.1 %), and none is forced into train. The
+  limit was raised from 0.02 to 0.06 because at 0.02 China_MotorBike would have had 61.6 % of its images
+  forced into train (20.3 % at 0.04, 0 % at 0.06).
+* `cross_split_candidates.csv`: residual risk. No cross-split candidate has ≥ 15 inliers. 2,327 have
+  10–14 inliers, just below the cutoff: Norway 1,343, India 335, Japan 299, United States 184, Czech 155,
+  China_MotorBike 11. For Norway, about 1.2 % of random pairs also reach 10 inliers, so part of that band
+  is noise. Same-place pairs that neither pHash nor the 10 nearest embedding neighbours propose are not
+  measured.
+* **Re-check of the random-pair matches.** The 16 same-place pairs found among the random pairs (≥ 15
+  inliers, see above) were looked up in this manifest (`verification_embed/random_matches_vs_split.csv`):
+  13 are now in the same group (5 before) and **none crosses splits** (4 before). The 3 that are still
+  ungrouped (India 1, China_MotorBike 2) fell in the same split by chance. This sample is small; it shows
+  that the gap narrowed, not that it is closed.
+* `verification_embed/verification_summary.json` reports `largest_group_fraction` 0.167. This understates
+  the grouping: that diagnostic keeps only edges with pHash distance ≤ 16, and drops embedding edges with a
+  larger distance. The split itself uses every edge, and the group sizes above come from the manifest.
+* Conversion and validation were re-run at `9262f7b`: `validation.json`, 35,984 label files, 0 issues.
+  Conversion does not depend on the split, so the instance counts in `conversion_stats.json` are unchanged.
+  Per-split counts of images with no kept boxes have not been recomputed for this split.
 
-**Test-set rule:** once `data_splits/rdd2022/manifest.csv` is committed, the test split is frozen. It is
+**Superseded split.** The manifest committed in `6fbd41f` (SHA-256 `53df7d8d…`, pHash candidates only,
+train 25,184 / val 5,401 / test 5,399) was replaced on 2026-12-19, before any model was trained,
+validated or tuned on it. It was replaced because its candidates missed same-place pairs with large
+pHash distances, 4 of which were sampled crossing splits (see above). No experiment refers to the old
+manifest. It stays in Git history only.
+
+**Test-set rule:** the test split of the committed manifest (SHA-256 `27cd203f…`) is frozen. It is
 not used for training, checkpoint selection, threshold tuning or any iterative decision.

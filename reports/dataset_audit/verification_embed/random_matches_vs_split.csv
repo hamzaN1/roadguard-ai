@@ -1,0 +1,17 @@
+subset,image_a,image_b,inliers,same_group,split_a,split_b,cross_split
+Norway,Norway_006609,Norway_000998,18,True,train,train,False
+India,India_000197,India_003225,19,True,val,val,False
+India,India_000913,India_001482,15,False,train,train,False
+Japan,Japan_002697,Japan_007400,108,True,train,train,False
+Japan,Japan_009528,Japan_002694,80,True,train,train,False
+Japan,Japan_009981,Japan_009566,27,True,train,train,False
+China_MotorBike,China_MotorBike_000781,China_MotorBike_001794,20,False,train,train,False
+China_MotorBike,China_MotorBike_001784,China_MotorBike_000423,15,True,train,train,False
+China_MotorBike,China_MotorBike_001183,China_MotorBike_001593,121,True,val,val,False
+China_MotorBike,China_MotorBike_001372,China_MotorBike_001346,64,True,train,train,False
+China_MotorBike,China_MotorBike_001561,China_MotorBike_000861,114,True,train,train,False
+China_MotorBike,China_MotorBike_001815,China_MotorBike_001343,25,False,train,train,False
+China_MotorBike,China_MotorBike_001722,China_MotorBike_001387,263,True,val,val,False
+China_MotorBike,China_MotorBike_001690,China_MotorBike_001974,93,True,train,train,False
+China_MotorBike,China_MotorBike_001700,China_MotorBike_000441,100,True,train,train,False
+China_MotorBike,China_MotorBike_001955,China_MotorBike_000125,60,True,train,train,False

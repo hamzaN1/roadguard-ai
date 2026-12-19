@@ -1,0 +1,34 @@
+{
+  "candidate_pairs": 428501,
+  "largest_group_fraction": 0.16676877833598824,
+  "settings": {
+    "embedding_candidates": {
+      "image_size": 224,
+      "k": 10,
+      "method": "knn",
+      "model": "resnet18"
+    },
+    "embedding_pairs_sha256": "43d6cf622b6595a1b325f0ba64b670f0b9e595f0a67d7194c14a7e701227a0e4",
+    "max_side": 640,
+    "method": "orb_homography",
+    "min_inliers": 15,
+    "n_features": 1500,
+    "near_duplicate_scope": "subset",
+    "ransac_reproj_px": 5.0,
+    "ratio": 0.75,
+    "subset_thresholds": {
+      "China_MotorBike": 16,
+      "Czech": 12,
+      "India": 12,
+      "Japan": 12,
+      "Norway": 12,
+      "United_States": 12
+    }
+  },
+  "verified_by_source": {
+    "both": 12328,
+    "embed": 31580,
+    "phash": 4476
+  },
+  "verified_pairs": 48384
+}

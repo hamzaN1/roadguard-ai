@@ -1,7 +1,7 @@
 subset,cross_split_candidates,inliers_0_4,inliers_5_9,inliers_10_14,inliers_15_plus
-China_MotorBike,2198,2067,115,16,0
-Czech,12688,10611,1974,103,0
-India,7326,5261,1931,134,0
-Japan,4642,3878,739,25,0
-Norway,27950,14923,12090,937,0
-United_States,739,507,216,16,0
+China_MotorBike,3607,3398,198,11,0
+Czech,19710,16143,3412,155,0
+India,23942,16629,6978,335,0
+Japan,42542,34402,7841,299,0
+Norway,47325,25193,20789,1343,0
+United_States,18076,12929,4963,184,0

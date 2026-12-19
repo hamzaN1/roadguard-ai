@@ -67,8 +67,8 @@ split:
   # embedding candidates, China_MotorBike forced 61.6 % of images to train at 0.02 and 20.3 %
   # at 0.04, but 0 % at 0.06 (its largest group is 5.8 %).
   max_group_fraction: 0.06
-  # Oversize groups are real same-scene clusters (Norway 1,050, Japan 348, China_MotorBike 3
-  # groups / 191 images); they go to train so no single cluster dominates val/test.
+  # Oversize groups are real same-scene clusters (committed split: one Norway group, 2,093
+  # images); they go to train so no single cluster dominates val/test.
   oversize_group_policy: train
   # China_MotorBike same-scene pairs still verify beyond distance 12 (31 % at 14, 16 % at 16).
   phash_subset_thresholds: {China_MotorBike: 16}

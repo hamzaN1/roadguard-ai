@@ -118,6 +118,16 @@ All dataset sizes, counts and metrics below are **targets or to-be-measured valu
 | No unexplained leakage | **Open.** 0 violations among verified pairs, but random-pair tests show same-scene pairs that pHash never proposes (pHash distance 16–44) crossing splits: 3 of 1,000 random China_MotorBike pairs and 1 of 1,000 India pairs (`random_baseline_summary.csv`). Decision pending |
 | Tests pass | Passed: 107 tests, ruff and mypy strict clean, CI green |
 
+**Phase 1 gate re-check (2026-12-19, after the embedding-candidate re-split).** The split above was
+superseded before any training used it. Details are in `docs/data_dictionary.md` under "Committed split".
+
+| Criterion | Result |
+|---|---|
+| Reproducible split manifests | Passed: `split_edges.csv` (48,384 verified edges) is now committed, and `tests/test_committed_split.py` rebuilds the manifest locally byte for byte (SHA-256 `27cd203f…`) and checks the config fingerprint. The upstream hashing, embedding and ORB stages were not re-run on another machine |
+| No unexplained leakage | Passed, with documented residual risk: 0 violations; 0 cross-split candidates with ≥ 15 inliers; the 16 random-sample same-place pairs no longer cross splits (13 grouped, 3 in the same split by chance). Residual: 2,327 cross-split candidates with 10–14 inliers; same-place pairs that neither candidate source proposes are unmeasured |
+| Converted labels pass validation | Passed: re-run at `9262f7b`, 35,984 files, 0 issues |
+| Tests pass | See the session report for this commit |
+
 Not yet verified: a fresh Colab session running notebooks 01 and 02 top to bottom. The audit was run
 stage by stage through the same CLI. The RDD2022 licence remains unconfirmed, so no images are
 redistributed.

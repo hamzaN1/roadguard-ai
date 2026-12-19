@@ -1,10 +1,17 @@
 {
-  "config_fingerprint": "19c82e2e57a29109267d6dc5db7b5ac102ae211e7622f87a663b3a6556676bd2",
-  "created_at": "2026-12-15T08:58:03.337431+00:00",
-  "csv_sha256": "53df7d8dfb96cea92b29b8ec98da544ba94a6775eb4d627a3fbf037f05473c8b",
+  "config_fingerprint": "d8840b64aed8c693b41f60bd9bb98ebee6e3b5b08c9d7b336de57d8f7ebb132c",
+  "created_at": "2026-12-19T16:23:40.734050+00:00",
+  "csv_sha256": "27cd203fcbf93f0a6a81a5747606597137330d04aa418fcfe61a336e4e6cc91f",
   "dataset": "rdd2022",
-  "max_group_fraction": 0.02,
-  "near_duplicate_pairs_used": 16804,
+  "embedding_candidates": {
+    "image_size": 224,
+    "k": 10,
+    "method": "knn",
+    "model": "resnet18"
+  },
+  "embedding_pairs_sha256": "43d6cf622b6595a1b325f0ba64b670f0b9e595f0a67d7194c14a7e701227a0e4",
+  "max_group_fraction": 0.06,
+  "near_duplicate_pairs_used": 48384,
   "near_duplicate_verification": {
     "max_side": 640,
     "method": "orb_homography",
@@ -15,6 +22,9 @@
   },
   "oversize_group_policy": "train",
   "phash_hamming_threshold": 12,
+  "phash_subset_thresholds": {
+    "China_MotorBike": 16
+  },
   "ratios": {
     "test": 0.15,
     "train": 0.7,
@@ -25,9 +35,9 @@
   "sequence_block_size": 1,
   "sequence_embargo": 0,
   "split_counts": {
-    "test": 5399,
-    "train": 25184,
-    "val": 5401
+    "test": 5400,
+    "train": 25155,
+    "val": 5429
   },
   "subsets": [
     "Japan",

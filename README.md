@@ -2,7 +2,9 @@
 
 A research-led, end-to-end road-damage detection and monitoring platform.
 
-> **Status:** Phase 1 (data pipeline) nearly complete on `dev`; one leakage question is open.
+> **Status:** Phase 1 (data pipeline) complete on `dev`: the RDD2022 split (manifest SHA-256
+> `27cd203f…`, train 25,155 / val 5,429 / test 5,400) replaced the earlier `6fbd41f` manifest
+> before any training used it.
 > The application stack (Phases 6–8: FastAPI + PostGIS backend, React dashboard, Docker
 > Compose, CI) is built and smoke-tested locally. **No model has been trained and no metrics
 > exist yet** (Phase 2), so the app currently stores and reviews images without running

@@ -1,0 +1,7 @@
+{
+  "max_side": 640,
+  "method": "orb_homography",
+  "n_features": 1500,
+  "ransac_reproj_px": 5.0,
+  "ratio": 0.75
+}
